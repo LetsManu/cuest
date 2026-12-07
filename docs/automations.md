@@ -618,6 +618,68 @@ message: "Licht ist aus. Noch offen: {windows}."
 and_word: und
 ```
 
+## Evening wind-down
+
+[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FLetsManu%2Fcuest%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcuest%2Fevening_wind_down.yaml)
+
+Import URL:
+`https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/evening_wind_down.yaml`
+
+At **Time** (21:30) on the chosen **Days**, the **Lights** that are on fade
+to **Brightness** (40 %) and a warm **Colour temperature** (2700 K) over
+**Fade time** (5 minutes). Lights that are off stay off, so a dark bedroom
+is not switched on. Light groups made in Home Assistant are opened up, so
+only their members that are on change. A light that is already at the
+target brightness or dimmer keeps its brightness and only gets the warm
+colour. Lights that cannot change colour just dim.
+
+If you pick a **Scene**, it is turned on after the lights are dimmed. If
+you pick **People**, it only runs when at least one of them is home. Your
+phones get "The lights are getting cozy. Time to slow down." That note is
+skipped in quiet hours (from 22:00 by default); the lights still dim.
+
+Motion-light automations may raise the brightness again: when a motion
+sensor turns a light on later in the evening, it uses that automation's
+brightness, not this one. If you want the evening level there too, give the
+motion automation a lower brightness after this time.
+
+**Without Cuest:** lights, scene and the note.
+
+**With Cuest:** the same, and also a quest "Quick evening tidy: 5 things
+back" (2 minutes, 10 XP) with the key `winddown:<date>`, for example
+`winddown:2026-12-08`. It quietly goes away at midnight. Two wind-down
+automations (for example one per floor) share that one quest. Switch
+**Evening tidy quest** off to keep only the lights.
+
+| Input | What it does | Default |
+|---|---|---|
+| Time | When the evening begins. | 21:30 |
+| Days | Days on which it runs. | every day |
+| People (optional) | Runs only if one of them is home. | everyone counts |
+| Lights | Lights or light groups to dim; only those that are on change. | required |
+| Brightness | Brightness to dim to. | 40 % |
+| Colour temperature | Warm white for the evening. | 2700 K |
+| Fade time | How long the lights take, in seconds. | 300 |
+| Scene (optional) | A scene to turn on as well. | none |
+| Evening tidy quest | With Cuest, add the evening tidy quest. | on |
+| Phones (optional) | Phones that get the note. | none |
+| Quiet hours start / end | No note in between. | 22:00 / 07:00 |
+| Cuest open quests sensor (optional) | Turns on the Cuest quest. | empty |
+| Wording | Title, message and quest title. | English texts |
+
+Example inputs in German (Wording section):
+
+```yaml
+time: "21:30:00"
+persons: [person.you, person.partner]
+lights: [light.wohnzimmer, light.kueche]
+scene: scene.abendlicht
+title: Feierabend
+message: "Das Licht wird gemütlich. Zeit, runterzufahren."
+quest_title: "Kurz aufräumen: 5 Dinge zurück"
+cuest_sensor: sensor.cuest_open_quests
+```
+
 ## Smoke alarm
 
 [![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FLetsManu%2Fcuest%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcuest%2Fsmoke_alarm.yaml)
@@ -681,6 +743,100 @@ message: "Rauch: {sensors}. Das Licht ist voll an. Schau nach und bring dich in 
 clear_title: Entwarnung
 clear_message: "{sensors}: kein Rauch mehr. Entwarnung."
 and_word: und
+```
+
+## Device care: daily digest
+
+[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FLetsManu%2Fcuest%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcuest%2Fdevice_care_digest.yaml)
+
+Import URL:
+`https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/device_care_digest.yaml`
+
+Once a day at **Time** (10:00), this blueprint looks over every sensor and
+binary sensor in the house and collects the devices that need a hand:
+
+- **Empty battery:** a battery sensor (in %) at 5 % or less: "Change the
+  Thermostat Büro battery".
+- **Problem:** a device that reports a problem. That is a binary sensor of
+  class *problem* that is on, or a sensor whose device class is *problem*
+  and whose state is `on` (some integrations, for example TP-Link powerline
+  adapters, report it that way): "Check Waschmaschine".
+- **Odd temperature:** a temperature sensor that reads below -50 °C or
+  above 100 °C (°F is converted): "Check the Attic sensor".
+- **Low battery:** a battery sensor at or below **Battery threshold**
+  (20 %), or a low-battery binary sensor that is on: "Charge or change the
+  Lamp battery".
+
+If it finds any, one message lists them in that order, then by name: "2
+small things for your devices: Change the Thermostat Büro battery; Check
+Waschmaschine." If all is well, nothing is sent. The message is skipped in
+quiet hours; with Cuest, the quests are still added.
+
+The name is the device's name (the name you gave it, if any). Without a
+device, it is the sensor's name without "Battery" or "Temperature" at the
+end. One device with several problem sensors is listed once. Sensors that
+are `unavailable` or `unknown` are skipped, so you never read "unknown" in
+the message.
+
+**Thermostats with a flat battery.** Many radiator thermostats report 0 %
+and a temperature of -327.68 °C at the same time. That is one thing to do,
+so the temperature is not listed when the same device already has a battery
+on the list.
+
+**Leave things out.** Laptops and phones report their batteries too, and
+they charge on their own schedule. Put words of their entity IDs in **Leave
+out by name**, for example `macbook` or `iphone` (upper or lower case does
+not matter), or pick single entities in **Leave out**.
+
+**Light on the house.** The look over all sensors happens once a day inside
+the automation's run, not in a trigger, so it does not keep a Raspberry Pi
+busy.
+
+**Without Cuest:** only the message.
+
+**With Cuest:** the message goes out as well, and each thing becomes a
+quest with the key `care:<kind>:<entity>:<week>`, for example
+`care:battery_critical:sensor.thermostat_buero_battery:2026-W50`, so the
+same thing makes at most one quest a week. Kinds, minutes and XP:
+
+| Kind | Quest | Minutes | XP |
+|---|---|---|---|
+| `battery_critical` | Change the {name} battery | 5 | 30 |
+| `problem` | Check {name} | 10 | 20 |
+| `temperature` | Check the {name} sensor | 5 | 10 |
+| `battery_low` | Charge or change the {name} battery | 5 | 5 |
+
+A quest that is still open the next week is kept: Cuest joins it by its
+title, so a thermostat that waits for a battery for two weeks is still one
+quest.
+
+| Input | What it does | Default |
+|---|---|---|
+| Time | When the daily look happens. | 10:00 |
+| Battery threshold | At or below this a battery counts. | 20 % |
+| Problem sensors | Also list devices that report a problem. | on |
+| Odd temperatures | Also list impossible temperatures. | on |
+| Leave out (optional) | Entities that are never listed. | none |
+| Leave out by name (optional) | Words in entity IDs that are never listed. | none |
+| Phones (optional) | Phones that get the message. | none |
+| Quiet hours start / end | No message in between. | 22:00 / 07:00 |
+| Cuest open quests sensor (optional) | Turns on the Cuest quests. | empty |
+| Wording | Title, messages and quest titles. `{n}` is how many, `{items}` the quest titles, `{name}` the device's name. | English texts |
+
+Example inputs in German (Wording section):
+
+```yaml
+time: "10:00:00"
+battery_threshold: 20
+exclude_text: [macbook, iphone]
+title: Geräte-Pflege
+message: "{n} Kleinigkeiten für deine Geräte: {items}."
+message_one: "Eine Kleinigkeit für deine Geräte: {items}."
+battery_critical_title: "Batterie von {name} tauschen"
+battery_low_title: "{name}: Batterie laden oder tauschen"
+problem_title: "{name} prüfen"
+temperature_title: "Sensor {name} prüfen"
+cuest_sensor: sensor.cuest_open_quests
 ```
 
 ## Finish a quest with an NFC tag

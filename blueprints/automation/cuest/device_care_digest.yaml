@@ -1,0 +1,294 @@
+blueprint:
+  name: Cuest - device care digest
+  description: >
+    Once a day, looks over the whole house for devices that need a hand: a
+    battery that is low, a device that reports a problem, or a temperature
+    sensor with a reading that cannot be right. If it finds any, one message
+    lists them (skipped in quiet hours). With Cuest, each one also becomes a
+    small quest, at most one per thing and week. If all is well, nothing is
+    sent.
+  domain: automation
+  source_url: https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/device_care_digest.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    time:
+      name: Time
+      description: When the daily look happens.
+      default: "10:00:00"
+      selector:
+        time:
+    battery_threshold:
+      name: Battery threshold
+      description: >
+        A battery at or below this counts (5 % or less is "change the
+        battery"). Battery sensors in % and low-battery binary sensors are
+        checked.
+      default: 20
+      selector:
+        number:
+          min: 1
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+    include_problems:
+      name: Problem sensors
+      description: Also list devices whose problem sensor is on.
+      default: true
+      selector:
+        boolean:
+    include_temperatures:
+      name: Odd temperatures
+      description: >
+        Also list temperature sensors that read below -50 °C or above 100 °C.
+        A device whose battery is already listed is not listed twice.
+      default: true
+      selector:
+        boolean:
+    exclude:
+      name: Leave out (optional)
+      description: Entities that are never listed.
+      default: []
+      selector:
+        entity:
+          multiple: true
+    exclude_text:
+      name: Leave out by name (optional)
+      description: >
+        Entities whose entity ID contains any of these words are never
+        listed, for example "macbook" or "iphone" for laptops and phones.
+      default: []
+      selector:
+        text:
+          multiple: true
+    notify_devices:
+      name: Phones (optional)
+      description: Phones with the Home Assistant Companion app that get the message.
+      default: []
+      selector:
+        device:
+          integration: mobile_app
+          multiple: true
+    quiet_start:
+      name: Quiet hours start
+      description: A message that falls inside quiet hours is skipped (the quests are still added).
+      default: "22:00:00"
+      selector:
+        time:
+    quiet_end:
+      name: Quiet hours end
+      description: End of quiet hours.
+      default: "07:00:00"
+      selector:
+        time:
+    cuest_sensor:
+      name: Cuest open quests sensor (optional)
+      description: >
+        Pick Cuest's open quests sensor to also add a Cuest quest for each
+        thing. Leave empty to only send the message.
+      default: ""
+      selector:
+        entity:
+          filter:
+            integration: cuest
+            domain: sensor
+    wording:
+      name: Wording
+      description: >
+        Texts of the message and the quests. {name} = the device's name (the
+        name you gave it, if any), else the sensor's name without "Battery"
+        or "Temperature".
+      collapsed: true
+      input:
+        title:
+          name: Title
+          description: Title of the message.
+          default: Device care
+          selector:
+            text:
+        message:
+          name: Message
+          description: >
+            Text when there are several things. {n} = how many, {items} = the
+            quest titles, joined with "; ".
+          default: "{n} small things for your devices: {items}."
+          selector:
+            text:
+        message_one:
+          name: Message for one thing
+          description: Text when there is one thing. {items} = its quest title.
+          default: "1 small thing for your devices: {items}."
+          selector:
+            text:
+        battery_critical_title:
+          name: Empty battery
+          description: Quest title for a battery at 5 % or less.
+          default: "Change the {name} battery"
+          selector:
+            text:
+        battery_low_title:
+          name: Low battery
+          description: Quest title for a low battery.
+          default: "Charge or change the {name} battery"
+          selector:
+            text:
+        problem_title:
+          name: Problem
+          description: Quest title for a device that reports a problem.
+          default: "Check {name}"
+          selector:
+            text:
+        temperature_title:
+          name: Odd temperature
+          description: Quest title for a temperature that cannot be right.
+          default: "Check the {name} sensor"
+          selector:
+            text:
+mode: single
+max_exceeded: silent
+triggers:
+  - trigger: time
+    at: !input time
+variables:
+  battery_threshold: !input battery_threshold
+  include_problems: !input include_problems
+  include_temperatures: !input include_temperatures
+  exclude: !input exclude
+  exclude_text: !input exclude_text
+  notify_devices: !input notify_devices
+  # Phones whose Companion app is set up and loaded. An old or removed phone
+  # has no notify service, and calling it would stop the run.
+  phones: >-
+    {% set ns = namespace(ok=[]) %}
+    {% for d in notify_devices %}
+      {% for e in device_attr(d, 'config_entries') or [] if d not in ns.ok
+         and config_entry_attr(e, 'domain') == 'mobile_app'
+         and config_entry_attr(e, 'state').value == 'loaded' %}
+        {% set ns.ok = ns.ok + [d] %}
+      {% endfor %}
+    {% endfor %}
+    {{ ns.ok }}
+  quiet_start: !input quiet_start
+  quiet_end: !input quiet_end
+  cuest_sensor: !input cuest_sensor
+  title: !input title
+  message: !input message
+  message_one: !input message_one
+  battery_critical_title: !input battery_critical_title
+  battery_low_title: !input battery_low_title
+  problem_title: !input problem_title
+  temperature_title: !input temperature_title
+  use_cuest: "{{ cuest_sensor != '' and has_value(cuest_sensor) }}"
+  quiet: >-
+    {% set n = now().strftime('%H:%M:%S') %}
+    {{ (quiet_start < quiet_end and quiet_start <= n < quiet_end)
+       or (quiet_start > quiet_end and (n >= quiet_start or n < quiet_end)) }}
+  tag: "cuest-device-care-{{ this.entity_id.split('.')[1] }}"
+  week: "{{ now().strftime('%G-W%V') }}"
+actions:
+  # The whole-house look runs here, once a day, never in a trigger (Pi load).
+  - variables:
+      # A list of {kind, entity, name, title, minutes, xp}, in kind order
+      # (empty battery, problem, odd temperature, low battery), then by name.
+      items: >-
+        {% set words = exclude_text | map('string') | map('trim') | map('lower')
+           | reject('eq', '') | list %}
+        {% set ns = namespace(found=[], battery_devices=[]) %}
+        {% for s in states.sensor | list + states.binary_sensor | list
+           if s.state not in ['unavailable', 'unknown', '']
+           and s.entity_id not in exclude
+           and words | select('in', s.entity_id | lower) | list | count == 0 %}
+          {% set cls = s.attributes.get('device_class') %}
+          {% set kind = '' %}
+          {% if cls == 'battery' and s.domain == 'sensor' %}
+            {% if s.attributes.get('unit_of_measurement') == '%' and is_number(s.state)
+               and s.state | float <= battery_threshold | float %}
+              {% set kind = 'battery_critical' if s.state | float <= 5 else 'battery_low' %}
+            {% endif %}
+          {% elif cls == 'battery' %}
+            {% if s.state == 'on' %}{% set kind = 'battery_low' %}{% endif %}
+          {% elif cls == 'problem' %}
+            {% if include_problems and s.state == 'on' %}{% set kind = 'problem' %}{% endif %}
+          {% elif cls == 'temperature' and s.domain == 'sensor' %}
+            {% if include_temperatures and is_number(s.state) %}
+              {% set c = s.state | float %}
+              {% if s.attributes.get('unit_of_measurement') == '°F' %}{% set c = (c - 32) * 5 / 9 %}{% endif %}
+              {% if c < -50 or c > 100 %}{% set kind = 'temperature' %}{% endif %}
+            {% endif %}
+          {% endif %}
+          {% if kind != '' %}
+            {% set dev = device_id(s.entity_id) or '' %}
+            {% set ns.found = ns.found + [{'kind': kind, 'entity': s.entity_id, 'dev': dev,
+                                           'label': s.name | string}] %}
+            {% if kind.startswith('battery') and dev != '' %}
+              {% set ns.battery_devices = ns.battery_devices + [dev] %}
+            {% endif %}
+          {% endif %}
+        {% endfor %}
+        {% set wording = {
+          'battery_critical': [battery_critical_title, 'Change the {name} battery', 5, 30],
+          'problem': [problem_title, 'Check {name}', 10, 20],
+          'temperature': [temperature_title, 'Check the {name} sensor', 5, 10],
+          'battery_low': [battery_low_title, 'Charge or change the {name} battery', 5, 5],
+        } %}
+        {% set kinds = ['battery_critical', 'problem', 'temperature', 'battery_low'] %}
+        {% set out = namespace(items=[]) %}
+        {% for f in ns.found
+           if not (f.kind == 'temperature' and f.dev != '' and f.dev in ns.battery_devices) %}
+          {% set name = '' %}
+          {% if f.dev != '' %}
+            {% set name = (device_attr(f.dev, 'name_by_user') or device_attr(f.dev, 'name') or '') | string | trim %}
+          {% endif %}
+          {% if name == '' %}
+            {% set name = f.label | regex_replace(' (battery|batterie|temperature|temperatur)$', '', ignorecase=True) | trim %}
+          {% endif %}
+          {% if name == '' %}{% set name = f.label | trim or f.entity %}{% endif %}
+          {% set w = wording[f.kind] %}
+          {% set t = (w[0] or '') | string | replace('{name}', name) | trim %}
+          {% if t == '' %}{% set t = w[1] | replace('{name}', name) %}{% endif %}
+          {% set out.items = out.items + [{'rank': kinds.index(f.kind), 'kind': f.kind,
+              'entity': f.entity, 'name': name, 'title': t[:120] | trim,
+              'minutes': w[2], 'xp': w[3]}] %}
+        {% endfor %}
+        {% set done = namespace(items=[], titles=[]) %}
+        {% for i in out.items | sort(attribute='rank,name') if i.title | lower not in done.titles %}
+          {% set done.titles = done.titles + [i.title | lower] %}
+          {% set done.items = done.items + [{'kind': i.kind, 'entity': i.entity, 'name': i.name,
+              'title': i.title, 'minutes': i.minutes, 'xp': i.xp}] %}
+        {% endfor %}
+        {{ done.items }}
+  - condition: template
+    value_template: "{{ items | count > 0 }}"
+  # F12: the message goes out with and without Cuest; the quests are extra.
+  - if:
+      - condition: template
+        value_template: "{{ not quiet }}"
+    then:
+      - repeat:
+          for_each: "{{ phones }}"
+          sequence:
+            - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+              continue_on_error: true
+              data:
+                title: "{{ title }}"
+                message: >-
+                  {% set text = message_one if items | count == 1 else message %}
+                  {{ (text or '') | string | replace('{n}', items | count | string)
+                     | replace('{items}', items | map(attribute='title') | join('; ')) }}
+                data:
+                  tag: "{{ tag }}"
+  - if:
+      - condition: template
+        value_template: "{{ use_cuest }}"
+    then:
+      - repeat:
+          for_each: "{{ items }}"
+          sequence:
+            - action: cuest.add_quest
+              continue_on_error: true
+              data:
+                title: "{{ repeat.item.title }}"
+                minutes: "{{ repeat.item.minutes }}"
+                xp: "{{ repeat.item.xp }}"
+                energy: low
+                dedupe_key: "care:{{ repeat.item.kind }}:{{ repeat.item.entity }}:{{ week }}"

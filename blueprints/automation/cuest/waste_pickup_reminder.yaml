@@ -154,6 +154,18 @@ variables:
   morning_reminder: !input morning_reminder
   keep_days: !input keep_days
   notify_devices: !input notify_devices
+  # Phones whose Companion app is set up and loaded. An old or removed phone
+  # has no notify service, and calling it would stop the run.
+  phones: >-
+    {% set ns = namespace(ok=[]) %}
+    {% for d in notify_devices %}
+      {% for e in device_attr(d, 'config_entries') or [] if d not in ns.ok
+         and config_entry_attr(e, 'domain') == 'mobile_app'
+         and config_entry_attr(e, 'state').value == 'loaded' %}
+        {% set ns.ok = ns.ok + [d] %}
+      {% endfor %}
+    {% endfor %}
+    {{ ns.ok }}
   quiet_start: !input quiet_start
   quiet_end: !input quiet_end
   cuest_sensor: !input cuest_sensor
@@ -239,7 +251,7 @@ actions:
         value_template: "{{ not quiet }}"
     then:
       - repeat:
-          for_each: "{{ notify_devices }}"
+          for_each: "{{ phones }}"
           sequence:
             - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
               data:

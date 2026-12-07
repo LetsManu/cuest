@@ -107,6 +107,18 @@ variables:
   media_players: !input media_players
   siren: !input siren
   notify_devices: !input notify_devices
+  # Phones whose Companion app is set up and loaded. An old or removed phone
+  # has no notify service, and calling it would stop the run.
+  phones: >-
+    {% set ns = namespace(ok=[]) %}
+    {% for d in notify_devices %}
+      {% for e in device_attr(d, 'config_entries') or [] if d not in ns.ok
+         and config_entry_attr(e, 'domain') == 'mobile_app'
+         and config_entry_attr(e, 'state').value == 'loaded' %}
+        {% set ns.ok = ns.ok + [d] %}
+      {% endfor %}
+    {% endfor %}
+    {{ ns.ok }}
   title: !input title
   message: !input message
   clear_title: !input clear_title
@@ -129,17 +141,15 @@ actions:
         data:
           brightness_pct: 100
           color_temp_kelvin: 4000
-      - sequence:
-          - variables:
-              playing: "{{ media_players | select('is_state', 'playing') | list }}"
-          - if:
-              - condition: template
-                value_template: "{{ playing | count > 0 }}"
-            then:
-              - action: media_player.media_pause
-                continue_on_error: true
-                target:
-                  entity_id: "{{ playing }}"
+      # One player at a time: a player that cannot pause must not keep the
+      # others playing.
+      - repeat:
+          for_each: "{{ media_players | select('is_state', 'playing') | list }}"
+          sequence:
+            - action: media_player.media_pause
+              continue_on_error: true
+              target:
+                entity_id: "{{ repeat.item }}"
       - if:
           - condition: template
             value_template: "{{ siren | count > 0 }}"
@@ -151,7 +161,7 @@ actions:
       # Critical alert: `push.sound.critical` for iPhone; `ttl`, `priority`
       # and the alarm channel for Android.
       - repeat:
-          for_each: "{{ notify_devices }}"
+          for_each: "{{ phones }}"
           sequence:
             - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
               continue_on_error: true
@@ -190,7 +200,7 @@ actions:
         target:
           entity_id: "{{ siren }}"
   - repeat:
-      for_each: "{{ notify_devices }}"
+      for_each: "{{ phones }}"
       sequence:
         - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
           continue_on_error: true

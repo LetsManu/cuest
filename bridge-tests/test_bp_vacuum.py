@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
+from homeassistant.core import ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
+
+from custom_components.cuest.services import ADD_SCHEMA
 
 from blueprint_harness import (
     CUEST_SENSOR,
@@ -186,6 +191,45 @@ async def test_vacuum_night_leave_is_not_retried_without_away(blueprints, freeze
     await _leave(hass, freezer, "2026-12-08 06:30", ADA, state="home")
     await at(hass, freezer, "2026-12-08 07:00")
     await at(hass, freezer, "2026-12-08 10:00")
+    assert starts == []
+
+
+@pytest.mark.parametrize("hours", [20, 1])
+async def test_vacuum_long_absence_cleans_once(blueprints, freezer, hours) -> None:
+    """I1: the retries serve a leave that was not cleaned yet, not every day away."""
+    hass = blueprints
+    phone, starts, _ = await _away(hass, freezer, min_hours_between=hours)
+    await _leave(hass, freezer, "2026-12-08 11:00")
+    await at(hass, freezer, "2026-12-08 11:10")
+    assert len(starts) == 1
+    for day in ("09", "10", "11"):
+        for when in ("07:00", "10:00", "18:00"):
+            await at(hass, freezer, f"2026-12-{day} {when}")
+    assert len(starts) == 1 and _messages(phone) == [CLEANING]
+
+
+async def test_vacuum_retry_serves_a_new_leave(blueprints, freezer) -> None:
+    """After an earlier clean, a new weekend-morning leave is still picked up at 10:00."""
+    hass = blueprints
+    _, starts, _ = await _away(hass, freezer, start="2026-12-11 10:00")  # Friday
+    await _leave(hass, freezer, "2026-12-11 11:00")
+    await at(hass, freezer, "2026-12-11 11:10")
+    await _leave(hass, freezer, "2026-12-11 18:00", state="home")
+    await _leave(hass, freezer, "2026-12-12 08:50")
+    await at(hass, freezer, "2026-12-12 09:59")
+    assert len(starts) == 1
+    await at(hass, freezer, "2026-12-12 10:00")
+    assert len(starts) == 2
+
+
+async def test_vacuum_retry_needs_known_persons(blueprints, freezer) -> None:
+    """M3: an `unknown` person is not away at a retry either."""
+    hass = blueprints
+    _, starts, _ = await _away(hass, freezer, start="2026-12-08 05:00")
+    await _leave(hass, freezer, "2026-12-08 06:00", ADA, state="unknown")
+    await _leave(hass, freezer, "2026-12-08 06:00", BEN)
+    await at(hass, freezer, "2026-12-08 07:00")
+    await at(hass, freezer, "2026-12-08 08:00")
     assert starts == []
 
 
@@ -446,17 +490,36 @@ async def test_vacuum_care_entity_without_device(blueprints, freezer) -> None:
 
 
 async def test_vacuum_care_several_at_once(blueprints, freezer) -> None:
+    """M2: two items while the first is still talking to Cuest: both are handled (queued)."""
     hass = blueprints
-    phone, calls = await _care(hass, freezer)
+    phone, _ = await _care(hass, freezer)
+    release = asyncio.Event()
+    added: list[ServiceCall] = []
+
+    async def slow_add_quest(call: ServiceCall) -> None:
+        added.append(call)
+        await release.wait()
+
+    hass.services.async_register(
+        "cuest", "add_quest", slow_add_quest, schema=ADD_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
     await at(hass, freezer, "2026-12-08 11:00")
     hass.states.async_set(WATER, "on", hass.states.get(WATER).attributes)
+    await settle(hass)
+    await at(hass, freezer, "2026-12-08 11:01")
     hass.states.async_set(DIRTY, "on", hass.states.get(DIRTY).attributes)
     await settle(hass)
     await at(hass, freezer, "2026-12-08 11:05")
-    assert sorted(c.data["title"] for c in calls["add_quest"]) == [
-        "Robot care: Dirty water box", "Robot care: Water shortage",
+    # The first run waits for Cuest while the second item fires.
+    assert [c.data["title"] for c in added] == ["Robot care: Water shortage"]
+    await at(hass, freezer, "2026-12-08 11:06")
+    release.set()
+    await settle(hass)
+    assert [c.data["title"] for c in added] == [
+        "Robot care: Water shortage", "Robot care: Dirty water box",
     ]
-    assert sorted(_messages(phone)) == ["Dirty water box needs a hand.", WATER_MSG]
+    assert _messages(phone) == [WATER_MSG, "Dirty water box needs a hand."]
 
 
 async def test_vacuum_care_quiet_hours_skip_the_message(blueprints, freezer) -> None:

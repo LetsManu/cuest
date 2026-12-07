@@ -17,6 +17,7 @@ from unittest.mock import patch
 from urllib.parse import quote
 
 from homeassistant.components.calendar import CalendarEntity, CalendarEvent
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_CALL_SERVICE, EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import (
     CoreState,
@@ -238,6 +239,7 @@ EXAMPLES: dict[str, dict[str, dict]] = {
 
 _AUTOMATIONS = "cuest_bp_automations"
 _CALENDARS = "cuest_bp_calendars"
+_PHONES = "cuest_bp_phones"
 
 
 def blueprint_files() -> list[str]:
@@ -338,8 +340,32 @@ async def ha_started(hass: HomeAssistant) -> None:
 
 def mock_phone(hass: HomeAssistant, name: str = "Test Phone") -> tuple[str, list[ServiceCall]]:
     """A Companion app phone: (device id, calls of notify.mobile_app_<name>)."""
+    device_id = _phone_device(hass, name, ConfigEntryState.LOADED)
+    calls = async_mock_service(hass, "notify", f"mobile_app_{slugify(name)}")
+    return device_id, calls
+
+
+def mock_old_phone(hass: HomeAssistant, name: str = "Old Phone") -> str:
+    """A phone whose Companion app entry is no longer loaded, so it has no notify service.
+
+    Still offered by the device selector (for example after the app was
+    removed from the phone or its entry was disabled). Returns its device id.
+    """
+    return _phone_device(hass, name, ConfigEntryState.NOT_LOADED)
+
+
+def _phone_device(hass: HomeAssistant, name: str, state: ConfigEntryState) -> str:
+    if not hass.data.get(_PHONES):
+        # A stand-in mobile_app integration, so unloading the phone entries
+        # at teardown does not import the real one.
+        async def unload(hass, entry):
+            return True
+
+        mock_integration(hass, MockModule("mobile_app", async_unload_entry=unload))
+        hass.data[_PHONES] = True
     entry = MockConfigEntry(domain="mobile_app", title=name, data={"device_name": name})
     entry.add_to_hass(hass)
+    entry.mock_state(hass, state)
     device = dr.async_get(hass).async_get_or_create(
         config_entry_id=entry.entry_id,
         identifiers={("mobile_app", slugify(name))},
@@ -347,8 +373,7 @@ def mock_phone(hass: HomeAssistant, name: str = "Test Phone") -> tuple[str, list
         manufacturer="Apple",
         model="iPhone",
     )
-    calls = async_mock_service(hass, "notify", f"mobile_app_{slugify(name)}")
-    return device.id, calls
+    return device.id
 
 
 async def tap_action(hass: HomeAssistant, call: ServiceCall, title: str = "Done") -> str:

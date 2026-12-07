@@ -49,7 +49,9 @@ home tells you about open windows as you leave.
 Reminders that repeat stop after a set number of times (**Max reminders**)
 and get friendlier each time, never stricter. All notifications are optional:
 with no phone picked, the rest of the automation still runs. Notifications go
-to the Home Assistant Companion app on your phone.
+to the Home Assistant Companion app on your phone. When you replace a phone,
+remove the old one from **Phones**: a phone whose Companion app is no longer
+set up is skipped, so it gets nothing.
 
 All texts are inputs in the collapsed **Wording** section, so you can write
 them in your own language. Placeholders like `{types}` or `{room}` are filled
@@ -441,7 +443,7 @@ The robot only starts when:
 If everyone leaves too early (during quiet hours, or on a weekend morning),
 the robot starts when that time ends, as long as everyone is still away. If
 someone came back in between, nothing happens until the next time everyone
-leaves.
+leaves. A long absence gives one clean per leave, not one a day.
 
 With **Send home on arrival** on, the robot goes back to its dock when someone
 comes home while it is still cleaning (up to 3 hours after the start). A robot
@@ -517,6 +519,14 @@ Look on the robot's and the dock's device pages, under *Diagnostic*:
 
 If you changed a wear sensor's unit in Home Assistant, set the threshold in
 that unit. Other robot brands work the same way with their own sensors.
+
+A message can come again after a Home Assistant restart, or when the robot
+was `unavailable` for a moment and comes back with the same tank or part
+still needing a hand. For a worn part this goes on until you replace it and
+reset its counter in the Roborock app. With Cuest there is still only one
+quest per item and week. Roborock also reports a robot it cannot reach, or
+one with a charging problem, as `error`, so 5 minutes of that read as
+"stuck" too.
 
 **Quiet hours:** a message that falls in quiet hours is skipped. With Cuest,
 the quest is still added.
@@ -633,6 +643,12 @@ the alert. A sensor that becomes `unavailable` (for example a detector that
 lost its battery or its radio) is not taken as all clear. After 2 hours
 without an all clear the automation stops waiting, and the next alarm starts
 it again. Lights stay on; turn them off yourself.
+
+While an alarm runs, a second sensor that turns on sends no new alert; the
+house is already alerted. If Home Assistant restarts during an alarm, the
+alert is sent again when a sensor comes back `on`. If it comes back `off`,
+no all clear is sent, and a siren without its own time limit may stay on
+until you switch it off.
 
 **Critical alerts on iPhone.** Critical alerts need their own permission:
 on the phone, check that **Critical Alerts** is on under **Settings →

@@ -13,6 +13,7 @@ from blueprint_harness import (
     at,
     automation_warnings,
     mock_cuest,
+    mock_old_phone,
     mock_phone,
     record_service_calls,
     settle,
@@ -46,8 +47,16 @@ def failing_service(hass, domain: str, service: str) -> list[ServiceCall]:
 # --- leaving home ---------------------------------------------------------------
 
 
+REMOVED_PHONE = "0123456789abcdef0123456789abcdef"  # a device id no longer in the registry
+
+
+def _phones(hass, device: str, old_phones: bool) -> list[str]:
+    """The phone list; with old_phones an old and a removed phone come first."""
+    return [mock_old_phone(hass), REMOVED_PHONE, device] if old_phones else [device]
+
+
 async def _leaving(hass, freezer, *, start="2026-12-08 10:00", windows=(KUECHE, BAD), lights_fail=False,
-                   **inputs):
+                   old_phones=False, **inputs):
     await at(hass, freezer, start)
     device, phone = mock_phone(hass)
     if lights_fail:
@@ -60,7 +69,8 @@ async def _leaving(hass, freezer, *, start="2026-12-08 10:00", windows=(KUECHE, 
     names = {KUECHE: "Küche Fenster", BAD: "Bad Fenster", DOOR: "Balkontür"}
     for w in windows:
         hass.states.async_set(w, "off", {"friendly_name": names[w]})
-    config = {"persons": [ADA, BEN], "lights": LIGHTS, "notify_devices": [device]}
+    config = {"persons": [ADA, BEN], "lights": LIGHTS,
+              "notify_devices": _phones(hass, device, old_phones)}
     if windows:
         config["windows"] = list(windows)
     config.update(inputs)
@@ -187,6 +197,16 @@ async def test_leaving_lights_that_fail_still_tell_you(blueprints, freezer) -> N
     assert _messages(phone) == ["Lights are off. Still open: Küche Fenster."]
 
 
+async def test_leaving_old_phone_does_not_stop_the_message(blueprints, freezer) -> None:
+    """I2: an old and a removed phone listed first are skipped; the working phone still hears."""
+    hass = blueprints
+    phone, _, _ = await _leaving(hass, freezer, old_phones=True)
+    await _open(hass, KUECHE)
+    await _away(hass, freezer, "2026-12-08 11:00")
+    await at(hass, freezer, "2026-12-08 11:05")
+    assert _messages(phone) == ["Lights are off. Still open: Küche Fenster."]
+
+
 async def test_leaving_german_wording(blueprints, freezer) -> None:
     hass = blueprints
     phone, _, _ = await _leaving(
@@ -223,7 +243,8 @@ class Services(dict):
     """Mocked smoke alarm services by name."""
 
 
-async def _smoke(hass, freezer, *, start="2026-12-09 02:00", lights_fail=False, **inputs):
+async def _smoke(hass, freezer, *, start="2026-12-09 02:00", lights_fail=False, old_phones=False,
+                 **inputs):
     await at(hass, freezer, start)
     device, phone = mock_phone(hass)
     calls = Services()
@@ -243,7 +264,7 @@ async def _smoke(hass, freezer, *, start="2026-12-09 02:00", lights_fail=False, 
         "lights": LIGHTS,
         "media_players": [PLAYING, PAUSED],
         "siren": [SIREN],
-        "notify_devices": [device],
+        "notify_devices": _phones(hass, device, old_phones),
     }
     config.update(inputs)
     await add_automation(hass, SMOKE, config)
@@ -367,6 +388,42 @@ async def test_smoke_lights_that_fail_still_alert(blueprints, freezer) -> None:
     await _smoke_set(hass, freezer, "2026-12-09 03:10", RAUCH, "off")
     await at(hass, freezer, "2026-12-09 03:12")
     assert _messages(phone) == [ALARM, CLEAR]
+
+
+async def test_smoke_old_phone_listed_first(blueprints, freezer, caplog) -> None:
+    """I2: an old phone (entry not loaded) and a removed one never silence the others."""
+    hass = blueprints
+    phone, calls = await _smoke(hass, freezer, old_phones=True)
+    await _smoke_set(hass, freezer, "2026-12-09 03:00", RAUCH, "on")
+    assert _messages(phone) == [ALARM]
+    assert phone[0].data["data"] == CRITICAL
+    await _smoke_set(hass, freezer, "2026-12-09 03:10", RAUCH, "off")
+    await at(hass, freezer, "2026-12-09 03:12")
+    assert _messages(phone) == [ALARM, CLEAR]
+    assert len(calls["siren_off"]) == 1
+    assert "Service not found" not in caplog.text
+
+
+async def test_smoke_a_player_that_cannot_pause(blueprints, freezer) -> None:
+    """M1: one player refusing to pause does not keep the others playing."""
+    hass = blueprints
+    _, calls = await _smoke(hass, freezer)
+    paused: list[str] = []
+
+    async def pause(call: ServiceCall) -> None:
+        entity = call.data["entity_id"][0]
+        if entity == "media_player.tv":
+            raise HomeAssistantError("Entity does not support this action")
+        paused.append(entity)
+
+    hass.services.async_register("media_player", "media_pause", pause)
+    hass.states.async_set("media_player.tv", "playing")
+    await add_automation(hass, SMOKE, {
+        "smoke_sensors": [RAUCH], "lights": LIGHTS,
+        "media_players": ["media_player.tv", PLAYING, PAUSED],
+    })
+    await _smoke_set(hass, freezer, "2026-12-09 03:00", RAUCH, "on")
+    assert paused == [PLAYING]
 
 
 async def test_smoke_german_wording(blueprints, freezer) -> None:

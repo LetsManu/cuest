@@ -195,6 +195,76 @@ def test_cuest_actions_are_guarded(file: str) -> None:
         assert {"quiet_start", "quiet_end"} <= set(inputs)
 
 
+# I2: the one phone filter every blueprint uses. Only phones with a loaded
+# Companion app entry are notified: an old or removed phone has no notify
+# service, and ServiceNotFound is not caught by continue_on_error.
+PHONES_TEMPLATE = """
+{% set ns = namespace(ok=[]) %}
+{% for d in notify_devices %}
+  {% for e in device_attr(d, 'config_entries') or [] if d not in ns.ok
+     and config_entry_attr(e, 'domain') == 'mobile_app'
+     and config_entry_attr(e, 'state').value == 'loaded' %}
+    {% set ns.ok = ns.ok + [d] %}
+  {% endfor %}
+{% endfor %}
+{{ ns.ok }}
+"""
+
+
+def _norm(text: Any) -> str:
+    return " ".join(str(text).split())
+
+
+def phone_loop_problems(auto: dict) -> list[str]:
+    """Phone notifications that do not loop over the shared `phones` filter."""
+    problems: list[str] = []
+    found = False
+
+    def walk(node: Any, in_phones: bool) -> None:
+        nonlocal found
+        if isinstance(node, dict):
+            if str(node.get("action", "")).startswith("notify.mobile_app"):
+                found = True
+                if not in_phones:
+                    problems.append(f"{node['action']} is not inside a phones loop")
+            loop = node.get("repeat")
+            if isinstance(loop, dict) and "for_each" in loop:
+                walk(loop.get("sequence", []), loop["for_each"] == "{{ phones }}")
+                return
+            for value in node.values():
+                walk(value, in_phones)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item, in_phones)
+
+    walk({k: v for k, v in auto.items() if k != "variables"}, False)
+    if found and _norm(auto.get("variables", {}).get("phones")) != _norm(PHONES_TEMPLATE):
+        problems.append("variables.phones is not the shared phone filter")
+    return problems
+
+
+@pytest.mark.parametrize("file", FILES)
+def test_phone_loops_skip_removed_phones(file: str) -> None:
+    assert phone_loop_problems(_automation(_load(file))) == []
+
+
+def test_phone_loop_check_catches_mistakes() -> None:
+    phone = {"action": "notify.mobile_app_{{ x }}", "data": {"message": "m"}}
+    good = {"variables": {"phones": PHONES_TEMPLATE},
+            "actions": [{"repeat": {"for_each": "{{ phones }}", "sequence": [phone]}}]}
+    assert phone_loop_problems(good) == []
+    raw = {"variables": {"phones": PHONES_TEMPLATE},
+           "actions": [{"repeat": {"for_each": "{{ notify_devices }}", "sequence": [phone]}}]}
+    assert len(phone_loop_problems(raw)) == 1
+    other = {"variables": {"phones": "{{ notify_devices }}"},
+             "actions": [{"repeat": {"for_each": "{{ phones }}", "sequence": [phone]}}]}
+    assert len(phone_loop_problems(other)) == 1
+    nested = {"variables": {"phones": PHONES_TEMPLATE},
+              "actions": [{"repeat": {"for_each": "{{ phones }}", "sequence": [
+                  {"repeat": {"for_each": "{{ items }}", "sequence": [phone]}}]}}]}
+    assert len(phone_loop_problems(nested)) == 1
+
+
 class Step:
     """One leaf step of a run, with the conditions it sits under."""
 

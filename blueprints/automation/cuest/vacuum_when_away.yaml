@@ -148,6 +148,18 @@ variables:
   min_hours_between: !input min_hours_between
   return_on_arrival: !input return_on_arrival
   notify_devices: !input notify_devices
+  # Phones whose Companion app is set up and loaded. An old or removed phone
+  # has no notify service, and calling it would stop the run.
+  phones: >-
+    {% set ns = namespace(ok=[]) %}
+    {% for d in notify_devices %}
+      {% for e in device_attr(d, 'config_entries') or [] if d not in ns.ok
+         and config_entry_attr(e, 'domain') == 'mobile_app'
+         and config_entry_attr(e, 'state').value == 'loaded' %}
+        {% set ns.ok = ns.ok + [d] %}
+      {% endfor %}
+    {% endfor %}
+    {{ ns.ok }}
   quiet_start: !input quiet_start
   quiet_end: !input quiet_end
   title: !input title
@@ -157,7 +169,9 @@ variables:
     {% set last = this.attributes.last_triggered if this is not none else none %}
     {{ ((now().timestamp() - as_timestamp(last)) / 3600) if last else none }}
 conditions:
-  # A retry needs everyone away, and away for the whole delay.
+  # A retry needs everyone away, and away for the whole delay. It serves only
+  # a leave that has not been cleaned yet: the newest person change is later
+  # than the last start. A long absence gives one clean, not one a day.
   - condition: template
     value_template: >-
       {% if trigger.id == 'away' %}true{% else %}
@@ -166,13 +180,19 @@ conditions:
            seconds=away_delay.seconds | default(0) | int,
            days=away_delay.days | default(0) | int) %}
         {% set people = persons | map('states') | list %}
-        {% set ns = namespace(settled=true) %}
-        {% for p in persons if states[p] is none or states[p].last_changed > now() - delay %}
-          {% set ns.settled = false %}
+        {% set ns = namespace(settled=true, newest=none) %}
+        {% for p in persons %}
+          {% if states[p] is none or states[p].last_changed > now() - delay %}
+            {% set ns.settled = false %}
+          {% elif ns.newest is none or states[p].last_changed > ns.newest %}
+            {% set ns.newest = states[p].last_changed %}
+          {% endif %}
         {% endfor %}
+        {% set last = this.attributes.last_triggered if this is not none else none %}
         {{ persons | count > 0 and 'home' not in people
            and persons | select('has_value') | list | count == persons | count
-           and ns.settled }}
+           and ns.settled
+           and (not last or as_timestamp(ns.newest) > as_timestamp(last)) }}
       {% endif %}
   - condition: state
     entity_id: !input vacuum
@@ -194,7 +214,7 @@ actions:
     target:
       entity_id: !input vacuum
   - repeat:
-      for_each: "{{ notify_devices }}"
+      for_each: "{{ phones }}"
       sequence:
         - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
           continue_on_error: true

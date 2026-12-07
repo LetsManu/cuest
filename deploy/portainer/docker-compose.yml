@@ -1,0 +1,19 @@
+# Cuest server for a NAS, deployed from Portainer (Stacks -> Add stack -> Repository).
+# Variables come from the stack's environment variables (see stack.env.example).
+services:
+  cuest:
+    image: ghcr.io/letsmanu/cuest-server:latest
+    container_name: cuest
+    # Run as root so the bind-mounted NAS folder is always writable.
+    user: "0:0"
+    ports:
+      - "8787:8787"
+    environment:
+      CUEST_TZ: ${CUEST_TZ:-Europe/Vienna}
+    volumes:
+      # Bind mount so you can find the bridge-secret file in the NAS file manager.
+      - ${CUEST_DATA:-/Volume1/DockerAppsData/cuest}:/data
+    restart: unless-stopped
+    labels:
+      # Set to "true" if you run Watchtower and want it to update this container.
+      com.centurylinklabs.watchtower.enable: "false"

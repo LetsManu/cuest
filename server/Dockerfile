@@ -20,4 +20,6 @@ VOLUME /data
 EXPOSE 8787
 USER node
 WORKDIR /app/server
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD wget -q -O /dev/null http://127.0.0.1:8787/api/health || exit 1
 CMD ["node", "--no-warnings", "dist/main.js"]

@@ -471,6 +471,7 @@ TABLE_ORDER = [
     "waste_pickup_reminder.yaml",
     "laundry_done_reminder.yaml",
     "window_open_pause_heating.yaml",
+    "room_climate.yaml",
     "airing_reminder.yaml",
     "vacuum_when_away.yaml",
     "vacuum_care.yaml",
@@ -486,7 +487,7 @@ TABLE_ORDER = [
 
 
 def test_all_blueprints_are_there() -> None:
-    assert len(blueprint_files()) == 14
+    assert len(blueprint_files()) == 15
     assert sorted(TABLE_ORDER) == blueprint_files()
 
 

@@ -99,6 +99,24 @@ EXAMPLES: dict[str, dict[str, dict]] = {
             "credit_person": "person.you",
         },
     },
+    "room_climate.yaml": {
+        "minimal": {
+            "climates": ["climate.thermostat_schlafzimmer"],
+            "target": "input_number.heizung_schlafzimmer",
+        },
+        "full": {
+            "climates": ["climate.thermostat_schlafzimmer"],
+            "target": "input_number.heizung_schlafzimmer",
+            "rest_band": 1,
+            "rest_temperature": 5,
+            "room_sensor": ["sensor.schlafzimmer_temperatur"],
+            "external_inputs": ["number.thermostat_schlafzimmer_external_temperature_input"],
+            "sensor_selects": ["select.thermostat_schlafzimmer_sensor"],
+            "night_hold": "input_number.heizung_schlafzimmer_nacht",
+            "night_start": "22:00:00",
+            "night_end": "05:30:00",
+        },
+    },
     "window_open_pause_heating.yaml": {
         "minimal": {
             "windows": ["binary_sensor.schlafzimmer_fenster"],

@@ -407,3 +407,75 @@ describe('rune with several calls outstanding', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+describe('target helper rune', () => {
+  const helper = (value = '20', over: Record<string, unknown> = {}) => st(value, { min: 5, max: 28, step: 0.5, ...over });
+  const states = (extra: Record<string, unknown> = {}) => ({
+    'input_number.heizung_buero': helper(),
+    'climate.buero': heater({ temperature: 5, current_temperature: 21.2, hvac_action: 'idle' }),
+    ...extra,
+  });
+
+  it('shows the helper target with the thermostat reading and action', async () => {
+    const el = await mount(TAG, { entity: 'input_number.heizung_buero', climate: 'climate.buero' }, fakeHass({ states: states() }));
+    expect(text(el)).toContain('20°');
+    expect(text(el)).toContain('now 21.2°');
+    expect(text(el)).toContain('Fire rune · idle');
+    expect(btn(el, 'Warmer')).toBeTruthy();
+    expectClean(el);
+  });
+
+  it('a room sensor wins over the thermostat reading', async () => {
+    const el = await mount(
+      TAG,
+      { entity: 'input_number.heizung_buero', climate: 'climate.buero', current: 'sensor.buero_temp' },
+      fakeHass({ states: states({ 'sensor.buero_temp': st('19.4', { unit_of_measurement: '°C', device_class: 'temperature' }) }) }),
+    );
+    expect(text(el)).toContain('now 19.4°');
+  });
+
+  it('shows off while the thermostat is off, buttons stay', async () => {
+    const el = await mount(
+      TAG,
+      { entity: 'input_number.heizung_buero', climate: 'climate.buero' },
+      fakeHass({ states: states({ 'climate.buero': heater({}, 'off') }) }),
+    );
+    expect(text(el)).toContain('Fire rune · off');
+    expect(btn(el, 'Cooler')).toBeTruthy();
+  });
+
+  it('taps set the helper, not the thermostat, within its range', async () => {
+    const h = fakeHass({ states: states({ 'input_number.heizung_buero': helper('27.5') }) });
+    const el = await mount(TAG, { entity: 'input_number.heizung_buero', climate: 'climate.buero' }, h);
+    for (let i = 0; i < 3; i++) btn(el, 'Warmer').click();
+    vi.advanceTimersByTime(800);
+    expect(h.callService).toHaveBeenCalledTimes(1);
+    expect(h.callService).toHaveBeenCalledWith('input_number', 'set_value', { entity_id: 'input_number.heizung_buero', value: 28 });
+  });
+
+  it('works without a thermostat', async () => {
+    const el = await mount(TAG, { entity: 'input_number.heizung_buero' }, fakeHass({ states: states() }));
+    expect(text(el)).toContain('20°');
+    expect(text(el)).toContain('Fire rune · idle');
+  });
+
+  it('keeps the tapped value until the helper echoes it', async () => {
+    const h = fakeHass({ states: states() });
+    const el = await mount(TAG, { entity: 'input_number.heizung_buero', climate: 'climate.buero' }, h);
+    btn(el, 'Warmer').click();
+    vi.advanceTimersByTime(800);
+    (el as unknown as { hass: unknown }).hass = fakeHass({ states: states() });
+    await (el as unknown as { updateComplete: Promise<boolean> }).updateComplete;
+    expect(text(el)).toContain('20.5°');
+    (el as unknown as { hass: unknown }).hass = fakeHass({ states: states({ 'input_number.heizung_buero': helper('20.5') }) });
+    await (el as unknown as { updateComplete: Promise<boolean> }).updateComplete;
+    expect(text(el)).toContain('20.5°');
+  });
+
+  it('climate and current only go with a helper', () => {
+    const el = document.createElement(TAG) as unknown as { setConfig(c: unknown): void };
+    expect(() => el.setConfig({ entity: 'climate.x', climate: 'climate.y' })).toThrow(/input_number/);
+    expect(() => el.setConfig({ entity: 'input_number.x', climate: 'sensor.y' })).toThrow(/climate/);
+    expect(() => el.setConfig({ entity: 'input_number.x', current: 'light.y' })).toThrow(/sensor or climate/);
+  });
+});

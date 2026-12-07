@@ -7,6 +7,7 @@ services (phones, Cuest, calendars).
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import shutil
 from pathlib import Path
@@ -43,6 +44,49 @@ NOTIFY_ACTION_EVENT = "mobile_app_notification_action"
 # Per blueprint file: inputs for the validation test. "minimal" holds the
 # required inputs only, "full" every input. Each blueprint task adds its entry.
 EXAMPLES: dict[str, dict[str, dict]] = {
+    "waste_pickup_reminder.yaml": {
+        "minimal": {"calendar": "calendar.muell"},
+        "full": {
+            "calendar": "calendar.muell",
+            "include_types": ["Restmüll", "Biotonne", "Papiertonne", "Gelber Sack"],
+            "evening_time": "18:00:00",
+            "morning_reminder": True,
+            "morning_time": "07:30:00",
+            "keep_days": 2,
+            "notify_devices": ["0123456789abcdef0123456789abcdef"],
+            "quiet_start": "22:00:00",
+            "quiet_end": "07:00:00",
+            "cuest_sensor": CUEST_SENSOR,
+            "and_word": "und",
+            "evening_title": "Mülltonnen morgen",
+            "evening_message": "Morgen: {types}. Heute Abend rausstellen.",
+            "morning_title": "Abholung heute",
+            "morning_message": "Heute: {types}.",
+            "quest_title": "{types} rausstellen",
+        },
+    },
+    "laundry_done_reminder.yaml": {
+        "minimal": {"done_entity": "binary_sensor.washer_run_completed"},
+        "full": {
+            "done_entity": "binary_sensor.washer_run_completed",
+            "done_states": ["on", "ende"],
+            "door_sensor": "binary_sensor.washer_door",
+            "stop_entity": "sensor.laundry_basket",
+            "stop_states": ["empty"],
+            "repeat_minutes": 30,
+            "max_reminders": 3,
+            "notify_devices": ["0123456789abcdef0123456789abcdef"],
+            "quiet_start": "22:00:00",
+            "quiet_end": "07:00:00",
+            "cuest_sensor": CUEST_SENSOR,
+            "appliance_name": "Waschmaschine",
+            "title": "Wäsche ist fertig",
+            "first_message": "Die {appliance} ist fertig. Jetzt aufhängen hält sie frisch.",
+            "repeat_message": "Die Wäsche wartet noch. Schon 2 Minuten zählen.",
+            "quest_title": "Wäsche aufhängen",
+            "done_button": "Erledigt",
+        },
+    },
     "nfc_complete_quest.yaml": {
         "minimal": {"tag": "dishwasher-tag"},
         "full": {
@@ -171,7 +215,7 @@ async def tap_action(hass: HomeAssistant, call: ServiceCall, title: str = "Done"
     action = next((b["action"] for b in buttons if b.get("title") == title), None)
     assert action, f"no {title!r} button in {buttons}"
     hass.bus.async_fire(NOTIFY_ACTION_EVENT, {"action": action})
-    await hass.async_block_till_done()
+    await settle(hass)
     return action
 
 
@@ -312,7 +356,27 @@ async def at(hass: HomeAssistant, freezer, local: str) -> None:
     when = naive.replace(tzinfo=dt_util.get_time_zone(TZ))
     freezer.move_to(when)
     async_fire_time_changed(hass, when)
-    await hass.async_block_till_done()
+    await settle(hass)
+
+
+async def settle(hass: HomeAssistant, idle_rounds: int = 5) -> None:
+    """Let pending work finish, but not automation runs that wait.
+
+    With the freezer, loop time stands still, so `async_block_till_done`
+    never returns while a run sits in `wait_for_trigger` or `delay`. This
+    spins the loop until nothing is ready to run and no executor job is
+    pending for a few rounds. Timers fire through `at()`.
+    """
+    idle = 0
+    for _ in range(10_000):
+        await asyncio.sleep(0)
+        busy = bool(hass.loop._ready) or any(
+            not isinstance(t, asyncio.Task) and not t.done() for t in hass._tasks
+        )
+        idle = 0 if busy else idle + 1
+        if idle >= idle_rounds:
+            return
+    raise AssertionError("the event loop never settled")
 
 
 def _texts(node: Any, keys: frozenset[str], out: list[str]) -> None:

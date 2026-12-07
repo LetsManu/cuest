@@ -49,8 +49,9 @@ QUIET_EXEMPT = {"smoke_alarm.yaml", "leaving_home.yaml"}
 CUEST_ONLY = {"nfc_complete_quest.yaml", "button_complete_quest.yaml"}
 # F1: plain-HA steps run before the first cuest.* step. Named exceptions where
 # timing forbids it; their rule is checked instead.
-#   notify_first: a notify step precedes the first cuest.* step (the quest is
-#   added right after the first reminder, later reminders follow it).
+#   notify_first: a reminder (a notify step that is not clear_notification)
+#   precedes the first cuest.add_quest step (the quest is added right after
+#   the first reminder, later reminders follow it).
 ORDER_RULES = {"laundry_done_reminder.yaml": "notify_first"}
 
 FILES = blueprint_files()
@@ -197,6 +198,10 @@ class Step:
         self.action = str(step.get("action", ""))
         self.cuest = self.action.startswith("cuest.")
         self.plain = bool(self.action) and not self.cuest
+        data = step.get("data")
+        self.reminder = self.action.startswith("notify.") and not (
+            isinstance(data, dict) and data.get("message") == "clear_notification"
+        )
 
     def gated(self) -> bool:
         text = json.dumps(self.guards, default=lambda o: getattr(o, "name", str(o)))
@@ -244,8 +249,9 @@ def order_problems(steps: list[Step], rule: str = "cuest_last") -> list[str]:
     if first is None:
         return []
     if rule == "notify_first":
-        if not any(s.action.startswith("notify.") for s in steps[:first]):
-            return [f"no notify before {steps[first].action}"]
+        add = next((i for i, s in enumerate(steps) if s.action == "cuest.add_quest"), None)
+        if add is not None and not any(s.reminder for s in steps[:add]):
+            return ["no reminder before cuest.add_quest"]
         return []
     return [f"{s.action} runs after {steps[first].action}" for s in steps[first:] if s.plain]
 
@@ -274,6 +280,8 @@ GATE = {"condition": "template", "value_template": "{{ use_cuest }}"}
 NOTE = {"action": "persistent_notification.create", "data": {"message": "m"}}
 NOTIFY = {"action": "notify.mobile_app_x", "data": {"message": "m"}}
 ADD = {"action": "cuest.add_quest", "continue_on_error": True, "data": {"title": "t"}}
+CLEAR = {"action": "notify.mobile_app_x", "data": {"message": "clear_notification"}}
+COMPLETE = {"action": "cuest.complete_quest", "continue_on_error": True, "data": {"dedupe_key": "k"}}
 
 
 @pytest.mark.parametrize("actions,rule,order,gate", [
@@ -288,6 +296,11 @@ ADD = {"action": "cuest.add_quest", "continue_on_error": True, "data": {"title":
     ([{"parallel": [{"sequence": [ADD]}, NOTIFY]}], "cuest_last", 1, 1),
     ([NOTIFY, {"if": [GATE], "then": [ADD]}, NOTIFY], "notify_first", 0, 0),
     ([{"if": [GATE], "then": [ADD]}, NOTIFY], "notify_first", 1, 0),
+    # Clearing a notification is not a reminder.
+    ([CLEAR, {"if": [GATE], "then": [COMPLETE]}, {"if": [GATE], "then": [ADD]}, NOTIFY],
+     "notify_first", 1, 0),
+    ([CLEAR, {"if": [GATE], "then": [COMPLETE]}, NOTIFY, {"if": [GATE], "then": [ADD]}],
+     "notify_first", 0, 0),
 ])
 def test_order_and_gate_checks_catch_mistakes(actions, rule, order, gate) -> None:
     steps = run_steps({"actions": actions})

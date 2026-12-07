@@ -103,6 +103,7 @@ class CuestOpenQuestsSensor(CuestSensor):
             "done_week": stats.get("doneWeek", 0),
             "xp_week": stats.get("xpWeek", 0),
             "stats_day": stats.get("day"),
+            "stats_week": stats.get("week"),
         }
 
 

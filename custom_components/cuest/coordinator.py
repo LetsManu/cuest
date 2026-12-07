@@ -117,11 +117,14 @@ class CuestData:
 
     def quest_by_key(self, key: str) -> dict[str, Any] | None:
         """Newest live quest by dedupe key: exact, or a prefix when key ends in ``*``."""
+        keyed = [q for q in self.live_quests if q.get("dedupeKey")]
         if key.endswith("*"):
             prefix = key[:-1]
-            matches = [q for q in self.live_quests if str(q.get("dedupeKey") or "").startswith(prefix)]
+            if not prefix:
+                return None
+            matches = [q for q in keyed if q["dedupeKey"].startswith(prefix)]
         else:
-            matches = [q for q in self.live_quests if q.get("dedupeKey") == key]
+            matches = [q for q in keyed if q["dedupeKey"] == key]
         return max(matches, key=lambda q: q.get("createdAt") or "", default=None)
 
     @property
@@ -135,20 +138,18 @@ class CuestData:
         self, action: str, quest_id: str, player_id: str
     ) -> int:
         """Call the done/start API. Returns the HTTP status; raises on transport errors."""
-        try:
-            status, _ = await self.client.api(
-                "POST", f"/api/quests/{quest_id}/{action}", {"playerId": player_id}
-            )
-        except (CuestNotConnected, TimeoutError) as err:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN, translation_key="not_connected"
-            ) from err
+        status, _ = await self._api(
+            "POST", f"/api/quests/{quest_id}/{action}", {"playerId": player_id}
+        )
         return status
 
     async def async_add_quest(self, body: dict[str, Any]) -> tuple[int, Any]:
         """POST a new quest. Returns (status, body); raises on transport errors."""
+        return await self._api("POST", "/api/quests", body)
+
+    async def _api(self, method: str, path: str, body: dict[str, Any]) -> tuple[int, Any]:
         try:
-            return await self.client.api("POST", "/api/quests", body)
+            return await self.client.api(method, path, body)
         except (CuestNotConnected, TimeoutError) as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="not_connected"

@@ -134,7 +134,8 @@ async def test_add_quest_minimal_body_and_title_clamp(cuest) -> None:
 ])
 async def test_add_quest_validation(cuest, data) -> None:
     hass, client, _ = cuest
-    with pytest.raises((vol.Invalid, ServiceValidationError)):
+    assert hass.services.has_service(DOMAIN, "add_quest")
+    with pytest.raises(vol.Invalid):
         await hass.services.async_call(DOMAIN, "add_quest", data, blocking=True)
     assert client.api_calls == []
 
@@ -217,9 +218,53 @@ async def test_empty_strings_count_as_unset(cuest) -> None:
     assert client.api_calls == [("POST", "/api/quests/k3/done", {"playerId": "p2"})]
 
 
+async def test_bare_star_prefix_matches_nothing(cuest) -> None:
+    hass, client, _ = cuest
+    await _setup_keys(hass, client)
+    client.push({
+        "type": "snapshot", "players": [PLAYER_ADA],
+        "quests": [quest("u1", "No key"), keyed("k1", "A", "waste:a", "2026-12-02T10:00:00.000Z")],
+    })
+    await hass.async_block_till_done()
+    for key in ("*", "  *  "):
+        with pytest.raises(ServiceValidationError) as err:
+            await hass.services.async_call(DOMAIN, "complete_quest", {"dedupe_key": key}, blocking=True)
+        assert err.value.translation_key == "quest_not_found"
+    assert client.api_calls == []
+
+
+async def test_add_quest_trims_key_and_empty_unset(cuest) -> None:
+    hass, client, _ = cuest
+    client.api_result = (201, {"id": "q1", "title": "A"})
+    await hass.services.async_call(
+        DOMAIN, "add_quest", {"title": "A", "dedupe_key": "  k:1  ", "expires": ""}, blocking=True
+    )
+    await hass.services.async_call(
+        DOMAIN, "add_quest", {"title": "A", "dedupe_key": "   "}, blocking=True
+    )
+    assert client.api_calls[0][2]["dedupeKey"] == "k:1"
+    assert "expiresAt" not in client.api_calls[0][2]
+    assert "dedupeKey" not in client.api_calls[1][2]
+
+
+async def test_complete_trims_dedupe_key(cuest) -> None:
+    hass, client, _ = cuest
+    await _setup_keys(hass, client)
+    await hass.services.async_call(DOMAIN, "complete_quest", {"dedupe_key": " laundry:w:1 "}, blocking=True)
+    assert client.api_calls[0][1] == "/api/quests/k3/done"
+
+
+async def test_add_quest_without_id_in_body_fails(cuest) -> None:
+    hass, client, _ = cuest
+    client.api_result = (201, {})
+    with pytest.raises(HomeAssistantError) as err:
+        await hass.services.async_call(DOMAIN, "add_quest", {"title": "A"}, blocking=True)
+    assert err.value.translation_key == "action_failed"
+
+
 def test_new_strings_are_kind() -> None:
     bad = re.compile(r"\b(overdue|late|failed|missed|penalty|broken|dead|offline|error|fault)\b", re.I)
-    base = Path("custom_components/cuest")
+    base = Path(__file__).parents[1] / "custom_components" / "cuest"
     strings = json.loads((base / "strings.json").read_text())
     assert strings == json.loads((base / "translations/en.json").read_text())
     assert (base / "strings.json").read_text() == (base / "translations/en.json").read_text()
@@ -232,3 +277,7 @@ def test_new_strings_are_kind() -> None:
     assert {"invalid_quest", "expires_in_past"} <= set(strings["exceptions"])
     for t in texts:
         assert not bad.search(t), t
+        assert not any(
+            0x1F000 <= ord(c) <= 0x1FAFF or 0x2600 <= ord(c) <= 0x27BF or ord(c) == 0xFE0F
+            for c in t
+        ), t

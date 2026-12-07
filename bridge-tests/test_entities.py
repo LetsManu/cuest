@@ -134,6 +134,7 @@ async def test_open_quests_attributes(cuest) -> None:
     assert attrs["quest_of_day"] == "Dishes"
     assert (attrs["done_today"], attrs["done_week"], attrs["xp_week"]) == (2, 5, 130)
     assert attrs["stats_day"] == "2026-12-08"
+    assert attrs["stats_week"] == "2026-W50"
 
 
 async def test_open_quests_attributes_without_stats(cuest) -> None:
@@ -144,6 +145,7 @@ async def test_open_quests_attributes_without_stats(cuest) -> None:
     assert attrs["quest_of_day"] is None
     assert (attrs["done_today"], attrs["done_week"], attrs["xp_week"]) == (0, 0, 0)
     assert attrs["stats_day"] is None
+    assert attrs["stats_week"] is None
 
 
 async def test_quest_of_day_not_live_is_none(cuest) -> None:

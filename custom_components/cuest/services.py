@@ -24,7 +24,7 @@ TITLE_MAX = 120
 
 def _unset_ok(validator: Any) -> vol.Any:
     """Blueprints pass "" for an input left empty: treat it as unset."""
-    return vol.Any(vol.All(cv.string, vol.Length(max=0)), validator)
+    return vol.Any(vol.All(cv.string, str.strip, vol.Length(max=0)), validator)
 
 
 def _clamp_title(value: Any) -> str:
@@ -38,7 +38,7 @@ def _clamp_title(value: Any) -> str:
 SERVICE_SCHEMA = vol.Schema(
     {
         vol.Optional("quest_id"): cv.string,
-        vol.Optional("dedupe_key"): cv.string,
+        vol.Optional("dedupe_key"): vol.All(cv.string, str.strip),
         vol.Optional("template_title"): cv.string,
         vol.Optional("person"): _unset_ok(cv.entity_domain("person")),
     }
@@ -50,8 +50,10 @@ ADD_SCHEMA = vol.Schema(
         vol.Optional("minutes", default=5): vol.All(vol.Coerce(int), vol.Range(min=1, max=240)),
         vol.Optional("xp", default=20): vol.All(vol.Coerce(int), vol.Range(min=0, max=200)),
         vol.Optional("energy", default="low"): vol.In(["low", "medium", "high"]),
-        vol.Optional("dedupe_key"): _unset_ok(vol.All(cv.string, vol.Length(min=1, max=200))),
-        vol.Optional("expires"): cv.datetime,
+        vol.Optional("dedupe_key"): _unset_ok(
+            vol.All(cv.string, str.strip, vol.Length(min=1, max=200))
+        ),
+        vol.Optional("expires"): _unset_ok(cv.datetime),
     }
 )
 
@@ -104,7 +106,7 @@ async def _add(call: ServiceCall) -> dict[str, Any]:
     }
     if key := call.data.get("dedupe_key"):
         body["dedupeKey"] = key
-    if (expires := call.data.get("expires")) is not None:
+    if expires := call.data.get("expires"):
         when = dt_util.as_utc(expires)
         if when <= dt_util.utcnow():
             raise ServiceValidationError(
@@ -121,8 +123,12 @@ async def _add(call: ServiceCall) -> dict[str, Any]:
             translation_domain=DOMAIN, translation_key="action_failed"
         )
     result = result if isinstance(result, dict) else {}
+    if not result.get("id"):
+        raise HomeAssistantError(
+            translation_domain=DOMAIN, translation_key="action_failed"
+        )
     return {
-        "quest_id": result.get("id"),
+        "quest_id": result["id"],
         "title": result.get("title", body["title"]),
         "created": status == 201,
     }

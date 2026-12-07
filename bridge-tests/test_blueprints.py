@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
 import pytest
 import regex
+import voluptuous as vol
 
 from homeassistant.components.automation.config import (
     AUTOMATION_BLUEPRINT_SCHEMA,
@@ -42,6 +44,14 @@ EMOJI = regex.compile(r"\p{Extended_Pictographic}")
 ENTITY_ID = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
 # Notify without quiet hours: alarms must always sound; leaving home tells you as you leave.
 QUIET_EXEMPT = {"smoke_alarm.yaml", "leaving_home.yaml"}
+# Cuest-only blueprints: they only finish quests, have no plain-HA part and no
+# cuest_sensor input (existing NFC automations must keep working).
+CUEST_ONLY = {"nfc_complete_quest.yaml", "button_complete_quest.yaml"}
+# F1: plain-HA steps run before the first cuest.* step. Named exceptions where
+# timing forbids it; their rule is checked instead.
+#   notify_first: a notify step precedes the first cuest.* step (the quest is
+#   added right after the first reminder, later reminders follow it).
+ORDER_RULES = {"laundry_done_reminder.yaml": "notify_first"}
 
 FILES = blueprint_files()
 
@@ -153,10 +163,16 @@ def test_walk_copy_reads_text_input_defaults() -> None:
 
 def test_docs_are_kind() -> None:
     text = DOCS.read_text()
-    text = re.sub(r"```.*?```", " ", text, flags=re.S)
-    text = re.sub(r"`[^`]*`", " ", text)
-    text = re.sub(r"\(https?://[^)]*\)", " ", text)
-    _kind(text)
+    # Fenced examples (German wording, YAML) are user-facing copy too: scan
+    # them for the no-shame words with YAML keys removed (keys like
+    # `error_state:` are identifiers, not copy).
+    for block in re.findall(r"```.*?```", text, flags=re.S):
+        values = re.sub(r"^\s*(-\s*)?[\w.]+:", " ", block, flags=re.M)
+        assert not SHAME.search(values), block
+    prose = re.sub(r"```.*?```", " ", text, flags=re.S)
+    prose = re.sub(r"`[^`]*`", " ", prose)
+    prose = re.sub(r"\(https?://[^)]*\)", " ", prose)
+    _kind(prose)
 
 
 @pytest.mark.parametrize("file", FILES)
@@ -170,6 +186,120 @@ def test_cuest_actions_are_guarded(file: str) -> None:
         assert "cuest_sensor" in inputs
     if "notify_devices" in inputs and file not in QUIET_EXEMPT:
         assert {"quiet_start", "quiet_end"} <= set(inputs)
+
+
+class Step:
+    """One leaf step of a run, with the conditions it sits under."""
+
+    def __init__(self, step: dict, guards: list) -> None:
+        self.step = step
+        self.guards = guards
+        self.action = str(step.get("action", ""))
+        self.cuest = self.action.startswith("cuest.")
+        self.plain = bool(self.action) and not self.cuest
+
+    def gated(self) -> bool:
+        text = json.dumps(self.guards, default=lambda o: getattr(o, "name", str(o)))
+        return "use_cuest" in text or "cuest_sensor" in text
+
+
+def _steps(seq: Any, guards: list) -> list[Step]:
+    """Leaf steps in document order, walking if/choose/repeat/parallel/sequence."""
+    out: list[Step] = []
+    guards = list(guards)
+    for a in seq if isinstance(seq, list) else [seq]:
+        if not isinstance(a, dict):
+            continue
+        if "condition" in a and "action" not in a:
+            guards.append(a)  # a condition step guards the rest of its sequence
+        elif "if" in a:
+            out += _steps(a.get("then", []), guards + [a["if"]])
+            out += _steps(a.get("else", []), guards + [{"not": a["if"]}])
+        elif "choose" in a:
+            for option in a["choose"]:
+                out += _steps(option.get("sequence", []), guards + [option.get("conditions")])
+            out += _steps(a.get("default", []), guards)
+        elif "repeat" in a:
+            loop = a["repeat"]
+            out += _steps(loop.get("sequence", []), guards + [loop.get("while", [])])
+        elif "parallel" in a:
+            for branch in a["parallel"]:
+                if isinstance(branch, dict) and "sequence" in branch:
+                    branch = branch["sequence"]
+                out += _steps(branch, guards)
+        elif "sequence" in a:
+            out += _steps(a["sequence"], guards)
+        else:
+            out.append(Step(a, guards))
+    return out
+
+
+def run_steps(data: dict) -> list[Step]:
+    conditions = data.get("conditions", [])
+    return _steps(data.get("actions", []), [conditions] if conditions else [])
+
+
+def order_problems(steps: list[Step], rule: str = "cuest_last") -> list[str]:
+    first = next((i for i, s in enumerate(steps) if s.cuest), None)
+    if first is None:
+        return []
+    if rule == "notify_first":
+        if not any(s.action.startswith("notify.") for s in steps[:first]):
+            return [f"no notify before {steps[first].action}"]
+        return []
+    return [f"{s.action} runs after {steps[first].action}" for s in steps[first:] if s.plain]
+
+
+def gate_problems(steps: list[Step]) -> list[str]:
+    return [f"{s.action} is not gated on the Cuest sensor" for s in steps if s.cuest and not s.gated()]
+
+
+@pytest.mark.parametrize("file", FILES)
+def test_cuest_steps_are_gated_and_last(file: str) -> None:
+    data = _load(file)
+    inputs = _inputs(data)
+    steps = run_steps(data)
+    if file in CUEST_ONLY:
+        assert "cuest_sensor" not in inputs
+        assert steps and all(not s.plain for s in steps)
+        return
+    if not any(s.cuest for s in steps):
+        return
+    assert "cuest_sensor" in inputs, "Cuest steps need the optional Cuest sensor input"
+    assert gate_problems(steps) == []
+    assert order_problems(steps, ORDER_RULES.get(file, "cuest_last")) == []
+
+
+GATE = {"condition": "template", "value_template": "{{ use_cuest }}"}
+NOTE = {"action": "persistent_notification.create", "data": {"message": "m"}}
+NOTIFY = {"action": "notify.mobile_app_x", "data": {"message": "m"}}
+ADD = {"action": "cuest.add_quest", "continue_on_error": True, "data": {"title": "t"}}
+
+
+@pytest.mark.parametrize("actions,rule,order,gate", [
+    ([NOTIFY, {"if": [GATE], "then": [ADD]}], "cuest_last", 0, 0),
+    ([NOTIFY, {"if": [GATE], "then": [ADD]}, NOTE], "cuest_last", 1, 0),
+    ([NOTIFY, ADD], "cuest_last", 0, 1),
+    ([NOTIFY, GATE, ADD], "cuest_last", 0, 0),
+    ([{"choose": [{"conditions": [GATE], "sequence": [ADD]}]}, {"parallel": [NOTE]}],
+     "cuest_last", 1, 0),
+    ([{"repeat": {"count": 2, "sequence": [{"if": [GATE], "then": [ADD]}, NOTIFY]}}],
+     "cuest_last", 1, 0),
+    ([{"parallel": [{"sequence": [ADD]}, NOTIFY]}], "cuest_last", 1, 1),
+    ([NOTIFY, {"if": [GATE], "then": [ADD]}, NOTIFY], "notify_first", 0, 0),
+    ([{"if": [GATE], "then": [ADD]}, NOTIFY], "notify_first", 1, 0),
+])
+def test_order_and_gate_checks_catch_mistakes(actions, rule, order, gate) -> None:
+    steps = run_steps({"actions": actions})
+    assert len(order_problems(steps, rule)) == order
+    assert len(gate_problems(steps)) == gate
+
+
+def test_automation_conditions_gate_cuest_steps() -> None:
+    steps = run_steps({"conditions": [{"condition": "template",
+                                       "value_template": "{{ cuest_sensor != '' }}"}],
+                       "actions": [ADD]})
+    assert gate_problems(steps) == []
 
 
 def test_every_blueprint_has_examples() -> None:
@@ -202,6 +332,7 @@ def test_docs_list_every_blueprint(file: str) -> None:
 
 
 def test_docs_follow_table_order_with_completion_last() -> None:
+    # TODO(Task 8): assert the full Blueprints table order once all sections exist.
     text = DOCS.read_text()
     positions = [text.index(f"]({badge_url(f)})") for f in FILES]
     completion = [text.index(f"]({badge_url(f)})") for f in
@@ -225,11 +356,35 @@ async def test_mock_cuest_records_and_answers(blueprints) -> None:
     )
     assert response == {"quest_id": "q1", "title": "Hang up the laundry", "created": False}
     await hass.services.async_call("cuest", "complete_quest", {"dedupe_key": "k"}, blocking=True)
-    assert [c.data for c in calls["add_quest"]] == [{"title": "Hang up the laundry"}]
+    # The bridge's real schema fills in its defaults.
+    assert [c.data for c in calls["add_quest"]] == [
+        {"title": "Hang up the laundry", "minutes": 5, "xp": 20, "energy": "low"}
+    ]
     assert [c.data for c in calls["complete_quest"]] == [{"dedupe_key": "k"}]
     set_cuest_state(hass, quest_keys=["k"], done_today=2)
     attrs = hass.states.get(CUEST_SENSOR).attributes
     assert attrs["quest_keys"] == ["k"] and attrs["done_today"] == 2 and attrs["xp_week"] == 0
+
+
+async def test_mock_cuest_uses_the_real_bridge_schemas(blueprints) -> None:
+    hass = blueprints
+    calls = mock_cuest(hass)
+    response = await hass.services.async_call(
+        "cuest", "add_quest", {"title": "  " + "x" * 500},
+        blocking=True, return_response=True,
+    )
+    assert response["title"] == "x" * 120
+    assert calls["add_quest"][0].data["title"] == "x" * 120
+    for bad in ({"person": "light.kitchen"}, {"dedupe_key": "k", "bogus": 1}):
+        with pytest.raises(vol.Invalid):
+            await hass.services.async_call("cuest", "complete_quest", bad, blocking=True)
+    with pytest.raises(vol.Invalid):
+        await hass.services.async_call("cuest", "add_quest", {"title": "A", "xp": 500}, blocking=True)
+    # "" means unset, as blueprints send it.
+    await hass.services.async_call(
+        "cuest", "start_quest", {"dedupe_key": "k", "person": ""}, blocking=True
+    )
+    assert len(calls["complete_quest"]) == 0 and len(calls["start_quest"]) == 1
 
 
 async def test_mock_cuest_can_be_down_or_old(blueprints) -> None:

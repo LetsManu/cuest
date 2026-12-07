@@ -26,9 +26,10 @@ reminder, dims the lights or pauses the heating.
 With Cuest, the same automation also adds a small quest (for example "Carry out
 Biotonne") so the chore earns XP. Each quest has a key, so a reminder that
 fires twice never makes two quests, and quests that no longer matter (bins day
-is over) quietly go away. Cuest steps always come after the plain part. If
-Cuest cannot be reached, the plain part still runs and Home Assistant only
-writes a note to its log.
+is over) quietly go away. In blueprints that have a plain part, the Cuest
+steps come after it, so if Cuest cannot be reached the plain part still runs
+and Home Assistant only writes a note to its log. The two blueprints that
+finish quests (NFC tag, button) only talk to Cuest.
 
 ### The Cuest sensor input
 

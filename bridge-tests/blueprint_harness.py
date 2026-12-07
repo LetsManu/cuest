@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import datetime as dt
 import shutil
-import tempfile
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -30,6 +29,8 @@ from pytest_homeassistant_custom_component.common import (
     mock_integration,
     mock_platform,
 )
+
+from custom_components.cuest.services import ADD_SCHEMA, SERVICE_SCHEMA
 
 BLUEPRINT_DIR = Path(__file__).parents[1] / "blueprints" / "automation" / "cuest"
 DOCS = Path(__file__).parents[1] / "docs" / "automations.md"
@@ -84,9 +85,9 @@ def badge_url(file: str) -> str:
     )
 
 
-async def install_blueprints(hass: HomeAssistant, config_dir: Path | None = None) -> None:
-    """Point the config dir at a scratch folder and copy the blueprints into it."""
-    config_dir = Path(config_dir or tempfile.mkdtemp(prefix="cuest-bp-"))
+async def install_blueprints(hass: HomeAssistant, config_dir: Path) -> None:
+    """Point the config dir at a scratch folder (the test's tmp_path) and copy the blueprints into it."""
+    config_dir = Path(config_dir)
     hass.config.config_dir = str(config_dir)
     target = config_dir / "blueprints" / "automation" / "cuest"
     await hass.async_add_executor_job(
@@ -182,9 +183,12 @@ def mock_cuest(
 ) -> dict[str, list[ServiceCall]]:
     """Stand in for the Cuest integration: the open-quests sensor and its services.
 
-    `raise_exception` makes every Cuest service raise it (Cuest down);
-    `unregistered` leaves services out (an older Cuest without them).
-    Returns the recorded calls by service name.
+    The services use the bridge's real schemas, so recorded `call.data` holds
+    the real defaults (minutes 5, xp 20, energy low) and the clamped title,
+    and data the bridge would refuse (a non-person `person`, unknown keys)
+    raises vol.Invalid. `raise_exception` makes every Cuest service raise it
+    after validation (Cuest down); `unregistered` leaves services out (an
+    older Cuest without them). Returns the recorded calls by service name.
     """
     set_cuest_state(
         hass,
@@ -216,6 +220,7 @@ def mock_cuest(
             "cuest",
             service,
             handle,
+            schema=ADD_SCHEMA if service == "add_quest" else SERVICE_SCHEMA,
             supports_response=(
                 SupportsResponse.OPTIONAL if service == "add_quest" else SupportsResponse.NONE
             ),

@@ -58,6 +58,7 @@ describe('REST API', () => {
     const naive = await post('/api/quests', { title: 'Naive', energy: 'low', minutes: 5, expiresAt: '2030-01-01T00:00:00' });
     expect(naive.statusCode).toBe(400);
     expect((await post('/api/quests', { title: 'Bad key', energy: 'low', minutes: 5, dedupeKey: '' })).statusCode).toBe(400);
+    expect((await post('/api/quests', { title: 'Blank key', energy: 'low', minutes: 5, dedupeKey: '   ' })).statusCode).toBe(400);
   });
 
   it('second claim gets friendly 409', async () => {

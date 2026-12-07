@@ -10,7 +10,7 @@ const createBody = z.object({
   minutes: nonNegInt,
   xp: nonNegInt.optional(),
   gold: nonNegInt.optional(),
-  dedupeKey: z.string().min(1).max(200).optional(),
+  dedupeKey: z.string().trim().min(1).max(200).optional(),
   expiresAt: z.iso.datetime({ offset: true }).optional(),
 });
 const playerBody = z.object({ playerId: z.string().min(1) });

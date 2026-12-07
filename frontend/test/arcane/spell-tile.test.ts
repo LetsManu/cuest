@@ -472,3 +472,60 @@ describe('button and scene action text', () => {
     expect(wideText(el)).toBe('—');
   });
 });
+
+describe('navigate and hold_action', () => {
+  const nav = () => {
+    const seen: string[] = [];
+    window.addEventListener('location-changed', () => seen.push(location.pathname));
+    return seen;
+  };
+  it('tap_action navigate opens the path, also without an entity', async () => {
+    const seen = nav();
+    const h = fakeHass({ states: {} });
+    const el = await mount(TAG, { name: 'Settings', tap_action: { action: 'navigate', navigation_path: '/config/automation/edit/cuest_muell' } }, h);
+    tile(el).click();
+    expect(seen).toEqual(['/config/automation/edit/cuest_muell']);
+    expect(h.callService).not.toHaveBeenCalled();
+  });
+  it('hold_action navigate opens the path; tap still toggles', async () => {
+    const seen = nav();
+    const h = fakeHass({ states: { 'automation.muell': st('on', { friendly_name: 'Muell' }) } });
+    const el = await mount(TAG, { entity: 'automation.muell', variant: 'wide', tap_action: { action: 'toggle' }, hold_action: { action: 'navigate', navigation_path: '/config/automation/edit/cuest_muell' } }, h);
+    const mi: string[] = [];
+    document.body.addEventListener('hass-more-info', (e) => mi.push((e as CustomEvent).detail.entityId));
+    press(tile(el));
+    vi.advanceTimersByTime(600);
+    release(tile(el));
+    tile(el).click();
+    expect(seen).toEqual(['/config/automation/edit/cuest_muell']);
+    expect(mi).toEqual([]);
+    expect(h.callService).not.toHaveBeenCalled();
+    tile(el).click();
+    expect(h.callService).toHaveBeenCalledWith('homeassistant', 'toggle', { entity_id: 'automation.muell' });
+  });
+  it('hold_action none disables the hold; a call-service tile can hold to navigate', async () => {
+    const h = one('light.a');
+    const el = await mount(TAG, { entity: 'light.a', hold_action: { action: 'none' } }, h);
+    const mi: string[] = [];
+    document.body.addEventListener('hass-more-info', (e) => mi.push((e as CustomEvent).detail.entityId));
+    press(tile(el));
+    vi.advanceTimersByTime(600);
+    release(tile(el));
+    expect(mi).toEqual([]);
+    const seen = nav();
+    const s = await mount(TAG, { tap_action: { action: 'call-service', service: 'automation.trigger' }, hold_action: { action: 'navigate', navigation_path: '/config/automation' } }, h);
+    press(tile(s));
+    vi.advanceTimersByTime(600);
+    release(tile(s));
+    tile(s).click();
+    expect(seen).toEqual(['/config/automation']);
+  });
+  it('rejects a navigate without a path starting with /', () => {
+    const mk = (c: unknown) => () => (document.createElement(TAG) as unknown as CuestSpellTile).setConfig(c);
+    expect(mk({ tap_action: { action: 'navigate' } })).toThrow(/navigation_path/);
+    expect(mk({ tap_action: { action: 'navigate', navigation_path: 'http://x' } })).toThrow(/navigation_path/);
+    expect(mk({ entity: 'light.a', hold_action: { action: 'navigate' } })).toThrow(/navigation_path/);
+    expect(mk({ entity: 'light.a', hold_action: { action: 'call-service', service: 'a.b' } })).toThrow(/hold_action.*one of/);
+    expect(mk({ entity: 'light.a', hold_action: 'x' })).toThrow(/hold_action/);
+  });
+});

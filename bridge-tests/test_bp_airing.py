@@ -291,6 +291,8 @@ async def test_airing_quiet_wait_still_watches_the_window(blueprints, freezer) -
     await at(hass, freezer, "2026-12-08 23:10")
     await _set(hass, freezer, "2026-12-08 23:30", WIN, "on")
     await at(hass, freezer, "2026-12-08 23:35")
+    # Closed again long before the morning: only the quiet wait can have seen it.
+    await _set(hass, freezer, "2026-12-08 23:40", WIN, "off")
     await at(hass, freezer, "2026-12-09 07:00")
     assert _messages(phone) == []
     assert calls["add_quest"] == [] and calls["complete_quest"] == []

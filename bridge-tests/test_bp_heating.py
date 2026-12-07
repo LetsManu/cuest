@@ -26,42 +26,64 @@ MESSAGE = (
 )
 
 
-def mock_climates(hass, states: dict[str, tuple[str, float | None]], on_call=None) -> list[tuple]:
+class ClimateCalls(list):
+    """Climate service calls as (service, entity, value), plus state saves."""
+
+    saves: int = 0
+
+
+def mock_climates(hass, states: dict[str, tuple], on_call=None, ignore=(), manual_on_temp=()):
     """Climate entities plus set_hvac_mode / set_temperature that update them.
 
-    Returns the calls as (service, entity, value) in call order. `on_call`
-    runs after each call (to change the world mid-run).
+    `states` maps entity -> (mode, temperature[, extra attributes]). Returns
+    the calls as (service, entity, value) in call order; `.saves` counts
+    homeassistant.save_persistent_states. `on_call` runs after each call (to
+    change the world mid-run). Calls listed in `ignore` are recorded but not
+    applied, once each (a sleepy thermostat). Entities in `manual_on_temp`
+    leave `auto` for `heat` when their temperature is set (schedule override).
     """
-    for entity, (mode, temp) in states.items():
-        hass.states.async_set(entity, mode, {"temperature": temp, "hvac_modes": ["off", "heat"]})
-    calls: list[tuple] = []
+    for entity, (mode, temp, *extra) in states.items():
+        attrs = {"temperature": temp, "hvac_modes": ["off", "heat", "auto"], **(extra[0] if extra else {})}
+        hass.states.async_set(entity, mode, attrs)
+    calls = ClimateCalls()
+    pending_ignores = list(ignore)
 
     def handler(service: str, key: str):
         async def handle(call: ServiceCall) -> None:
             entities = call.data["entity_id"]
             for entity in [entities] if isinstance(entities, str) else entities:
-                calls.append((service, entity, call.data[key]))
+                call_ = (service, entity, call.data[key])
+                calls.append(call_)
+                if call_ in pending_ignores:
+                    pending_ignores.remove(call_)
+                    continue
                 old = hass.states.get(entity)
                 attrs = dict(old.attributes)
                 if service == "set_hvac_mode":
                     hass.states.async_set(entity, call.data[key], attrs)
                 else:
                     attrs["temperature"] = call.data[key]
-                    hass.states.async_set(entity, old.state, attrs)
+                    mode = "heat" if entity in manual_on_temp and old.state == "auto" else old.state
+                    hass.states.async_set(entity, mode, attrs)
             if on_call is not None:
                 on_call()
 
         return handle
 
+    async def save(call: ServiceCall) -> None:
+        calls.saves += 1
+
     hass.services.async_register("climate", "set_hvac_mode", handler("set_hvac_mode", "hvac_mode"))
     hass.services.async_register("climate", "set_temperature", handler("set_temperature", "temperature"))
+    hass.services.async_register("homeassistant", "save_persistent_states", save)
     return calls
 
 
 async def _setup(hass, freezer, *, climates=None, windows=(WIN,), phone=False, on_call=None,
-                 start="2026-12-08 10:00", **inputs):
+                 start="2026-12-08 10:00", quirks=None, **inputs):
     await at(hass, freezer, start)
-    calls = mock_climates(hass, climates or {A: ("heat", 21), B: ("off", 20)}, on_call)
+    calls = mock_climates(hass, climates or {A: ("heat", 21), B: ("off", 20)}, on_call,
+                          **(quirks or {}))
     for w in windows:
         hass.states.async_set(w, "off")
     config = {"windows": list(windows), "climates": list((climates or {A: 0, B: 0}).keys()),
@@ -90,6 +112,8 @@ async def test_window_pauses_and_restores(blueprints, freezer) -> None:
     assert calls == []
     await at(hass, freezer, "2026-12-08 10:01:00")
     assert calls == [("set_hvac_mode", A, "off")]
+    # Minor 1: last_triggered is stored right away (power cut during the pause).
+    assert calls.saves == 1
     await _set(hass, freezer, "2026-12-08 10:10:00", WIN, "off")
     await at(hass, freezer, "2026-12-08 10:10:29")
     assert len(calls) == 1
@@ -274,9 +298,9 @@ async def test_german_wording(blueprints, freezer) -> None:
 
 
 async def _pause_then_restart(hass, freezer, restart: str, window_at_restart: str,
-                              climates=None, **inputs):
+                              climates=None, quirks=None, **inputs):
     """Pause at 10:01, then restart HA at `restart` (the waiting run is lost)."""
-    calls, _ = await _setup(hass, freezer, climates=climates, **inputs)
+    calls, _ = await _setup(hass, freezer, climates=climates, quirks=quirks, **inputs)
     await _set(hass, freezer, "2026-12-08 10:00", WIN, "on")
     await at(hass, freezer, "2026-12-08 10:01")
     assert len(calls) == 1
@@ -391,3 +415,169 @@ async def test_no_phones_needed(blueprints, freezer, pause_mode) -> None:
     await _set(hass, freezer, "2026-12-08 10:20", WIN, "off")
     await at(hass, freezer, "2026-12-08 10:20:30")
     assert len(calls) == 2
+
+
+# --- fix round 1 ------------------------------------------------------------
+
+
+async def test_restart_after_a_finished_pause_does_nothing(blueprints, freezer) -> None:
+    """Important 1: B is off on purpose; a finished pause must not arm recovery."""
+    hass = blueprints
+    calls, _ = await _setup(hass, freezer)
+    await _set(hass, freezer, "2026-12-08 10:00", WIN, "on")
+    await at(hass, freezer, "2026-12-08 10:01")
+    await _set(hass, freezer, "2026-12-08 10:10", WIN, "off")
+    await at(hass, freezer, "2026-12-08 10:10:30")
+    assert calls == [("set_hvac_mode", A, "off"), ("set_hvac_mode", A, "heat")]
+    await at(hass, freezer, "2026-12-08 14:00")
+    await add_automation(hass, HEATING, {"windows": [WIN], "climates": [A, B],
+                                         "room_name": "Schlafzimmer"}, starting=True)
+    await ha_started(hass)
+    await at(hass, freezer, "2026-12-08 14:10")
+    assert len(calls) == 2 and hass.states.get(B).state == "off"
+
+
+async def test_second_restart_does_not_chain(blueprints, freezer) -> None:
+    """A recovery heats the room again, so the next restart finds nothing to recover."""
+    hass = blueprints
+    calls = await _pause_then_restart(hass, freezer, "2026-12-08 12:00:00", "off")
+    await at(hass, freezer, "2026-12-08 12:00:30")
+    assert sorted(calls[1:]) == [("set_hvac_mode", A, "heat"), ("set_hvac_mode", B, "heat")]
+    # B is switched off on purpose again; another restart an hour later.
+    await _set(hass, freezer, "2026-12-08 12:30", B, "off")
+    await at(hass, freezer, "2026-12-08 13:00")
+    await add_automation(hass, HEATING, {"windows": [WIN], "climates": [A, B],
+                                         "room_name": "Schlafzimmer"}, starting=True)
+    await ha_started(hass)
+    await at(hass, freezer, "2026-12-08 13:10")
+    assert len(calls) == 3 and hass.states.get(B).state == "off"
+
+
+async def test_reload_during_a_pause_recovers(blueprints, freezer) -> None:
+    """Important 2: saving the automation (a reload) mid-pause cuts off the run."""
+    hass = blueprints
+    calls, _ = await _setup(hass, freezer, climates={A: ("heat", 21)})
+    await _set(hass, freezer, "2026-12-08 10:00", WIN, "on")
+    await at(hass, freezer, "2026-12-08 10:01")
+    assert calls == [("set_hvac_mode", A, "off")]
+    await at(hass, freezer, "2026-12-08 10:05")
+    await add_automation(hass, HEATING, {"windows": [WIN], "climates": [A],
+                                         "room_name": "Schlafzimmer",
+                                         "close_delay": {"hours": 0, "minutes": 1, "seconds": 0}})
+    await at(hass, freezer, "2026-12-08 10:08")
+    assert len(calls) == 1
+    await _set(hass, freezer, "2026-12-08 10:10", WIN, "off")
+    await at(hass, freezer, "2026-12-08 10:10:30")
+    assert len(calls) == 1  # the new close delay applies
+    await at(hass, freezer, "2026-12-08 10:11")
+    assert calls[1:] == [("set_hvac_mode", A, "heat")]
+
+
+async def test_other_reloads_do_not_disturb_a_pause(blueprints, freezer) -> None:
+    hass = blueprints
+    calls, _ = await _setup(hass, freezer, climates={A: ("heat", 21)})
+    await _set(hass, freezer, "2026-12-08 10:00", WIN, "on")
+    await at(hass, freezer, "2026-12-08 10:01")
+    await add_automation(hass, HEATING, {"windows": [WIN2], "climates": [B],
+                                         "room_name": "Bad"}, alias="other")
+    hass.bus.async_fire("automation_reloaded")
+    await settle(hass)
+    await _set(hass, freezer, "2026-12-08 10:10", WIN, "off")
+    await at(hass, freezer, "2026-12-08 10:10:30")
+    assert calls == [("set_hvac_mode", A, "off"), ("set_hvac_mode", A, "heat")]
+
+
+async def test_frost_respects_min_temp(blueprints, freezer) -> None:
+    """Important 3: a thermostat that cannot go below 8 rests at 8 and is restored."""
+    hass = blueprints
+    calls, _ = await _setup(hass, freezer, climates={A: ("heat", 21, {"min_temp": 8})},
+                            pause_mode="frost")
+    await _set(hass, freezer, "2026-12-08 10:00", WIN, "on")
+    await at(hass, freezer, "2026-12-08 10:01")
+    assert calls == [("set_temperature", A, 8)]
+    await _set(hass, freezer, "2026-12-08 10:10", WIN, "off")
+    await at(hass, freezer, "2026-12-08 10:10:30")
+    assert calls[1:] == [("set_temperature", A, 21)]
+
+
+async def test_frost_restores_the_mode_first(blueprints, freezer) -> None:
+    """A thermostat that leaves its schedule (auto) on a new target gets auto back."""
+    hass = blueprints
+    calls, _ = await _setup(hass, freezer, climates={A: ("auto", 21)}, pause_mode="frost",
+                            quirks={"manual_on_temp": {A}})
+    await _set(hass, freezer, "2026-12-08 10:00", WIN, "on")
+    await at(hass, freezer, "2026-12-08 10:01")
+    assert calls == [("set_temperature", A, 7)]
+    assert hass.states.get(A).state == "heat"  # left its schedule
+    await _set(hass, freezer, "2026-12-08 10:10", WIN, "off")
+    await at(hass, freezer, "2026-12-08 10:10:30")
+    assert calls[1:] == [("set_hvac_mode", A, "auto"), ("set_temperature", A, 21)]
+
+
+async def test_frost_restart_counts_near_frost_as_resting(blueprints, freezer) -> None:
+    hass = blueprints
+    calls = await _pause_then_restart(hass, freezer, "2026-12-08 12:00:00", "off",
+                                      climates={A: ("heat", 21, {"min_temp": 7.5})},
+                                      pause_mode="frost")
+    assert calls[:1] == [("set_temperature", A, 7.5)]
+    await at(hass, freezer, "2026-12-08 12:00:30")
+    assert calls[1:] == [("set_temperature", A, 20)]
+
+
+async def test_restore_is_retried_once(blueprints, freezer) -> None:
+    """Minor 2: a sleepy thermostat that misses the restore gets one more try."""
+    hass = blueprints
+    calls, _ = await _setup(hass, freezer, climates={A: ("heat", 21)},
+                            quirks={"ignore": [("set_hvac_mode", A, "heat")]})
+    await _set(hass, freezer, "2026-12-08 10:00", WIN, "on")
+    await at(hass, freezer, "2026-12-08 10:01")
+    await _set(hass, freezer, "2026-12-08 10:10", WIN, "off")
+    await at(hass, freezer, "2026-12-08 10:10:30")
+    assert calls[1:] == [("set_hvac_mode", A, "heat")]
+    assert hass.states.get(A).state == "off"
+    await at(hass, freezer, "2026-12-08 10:12:29")
+    assert len(calls) == 2
+    await at(hass, freezer, "2026-12-08 10:12:30")
+    assert calls[1:] == [("set_hvac_mode", A, "heat"), ("set_hvac_mode", A, "heat")]
+    assert hass.states.get(A).state == "heat"
+    await at(hass, freezer, "2026-12-08 10:30")
+    assert len(calls) == 3  # once only
+
+
+async def test_restart_fallback_is_retried_once(blueprints, freezer) -> None:
+    hass = blueprints
+    calls = await _pause_then_restart(hass, freezer, "2026-12-08 12:00:00", "off",
+                                      climates={A: ("heat", 21)},
+                                      quirks={"ignore": [("set_hvac_mode", A, "heat")]})
+    await at(hass, freezer, "2026-12-08 12:00:30")
+    await at(hass, freezer, "2026-12-08 12:02:30")
+    assert calls[1:] == [("set_hvac_mode", A, "heat"), ("set_hvac_mode", A, "heat")]
+    assert hass.states.get(A).state == "heat"
+
+
+async def test_cooling_is_left_alone(blueprints, freezer) -> None:
+    """Minor 3: an air conditioner in cool is neither paused nor recovered."""
+    hass = blueprints
+    ac = "climate.bedroom_ac"
+    calls, _ = await _setup(hass, freezer, climates={A: ("heat", 21), ac: ("cool", 24)})
+    await _set(hass, freezer, "2026-12-08 10:00", WIN, "on")
+    await at(hass, freezer, "2026-12-08 10:01")
+    assert calls == [("set_hvac_mode", A, "off")]
+    await at(hass, freezer, "2026-12-08 12:00")
+    hass.states.async_set(WIN, "unavailable")
+    await add_automation(hass, HEATING, {"windows": [WIN], "climates": [A, ac],
+                                         "room_name": "Schlafzimmer"}, starting=True)
+    await ha_started(hass)
+    await _set(hass, freezer, "2026-12-08 12:01", WIN, "off")
+    await at(hass, freezer, "2026-12-08 12:01:30")
+    assert calls[1:] == [("set_hvac_mode", A, "heat")]
+    assert hass.states.get(ac).state == "cool"
+
+
+async def test_cooling_only_room_does_nothing(blueprints, freezer) -> None:
+    hass = blueprints
+    calls, _ = await _setup(hass, freezer, climates={A: ("cool", 22)})
+    await _set(hass, freezer, "2026-12-08 10:00", WIN, "on")
+    await at(hass, freezer, "2026-12-08 10:05")
+    assert calls == []
+    assert hass.states.get("automation.t").attributes["last_triggered"] is None

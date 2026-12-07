@@ -253,17 +253,28 @@ Import URL:
 
 When a window of the room stays open for **Open for** (1 minute), the room's
 thermostats rest: they switch off, or with **While open** set to *Frost
-temperature* they go down to 7 °C. When all windows of the room have been
-closed for **Closed for** (30 seconds), each thermostat goes back to the mode
-(or target temperature) it had before. Thermostats that were already off are
-left alone, so in summer nothing happens at all. If you changed a thermostat
-by hand while the window was open, your change stays.
+temperature* they go down to 7 °C (or to the thermostat's own minimum, if
+that is higher; many radiator thermostats stop at 8 °C). When all windows of
+the room have been closed for **Closed for** (30 seconds), each thermostat
+goes back to the mode it had before and, in Frost mode, to its old target
+temperature. If a thermostat has not taken it after 2 minutes (a sleepy
+radiator thermostat can miss a message), it gets one more try. Thermostats
+that were already off are left alone, so in summer nothing happens at all.
+Only heating modes (heat, auto, heat_cool) are paused: an air conditioner
+that is cooling is never touched. If you changed a thermostat by hand while
+the window was open, your change stays.
 
 Pick the room's window contact sensors and its thermostats (climate
 entities). The automation only talks to these thermostats and never to
-anything else on the radiators, such as heat cost allocators. A window sensor
-that stops reporting (for example an empty battery) counts as closed, so the
-heating never stays off because of it.
+anything else on the radiators, such as heat cost allocators.
+
+A window sensor that Home Assistant shows as unavailable counts as closed, so
+the heating does not stay off because of it. This only works if the
+integration marks a silent sensor as unavailable. Zigbee2MQTT does not do this
+by default: a sensor with an empty battery can stay "open" for good, and the
+heating then stays off. Turn on availability in Zigbee2MQTT (its settings,
+*Availability*), and set **Tell me after** (for example 30 to 60 minutes) so a
+window that seems open for a long time sends you a message.
 
 Thermostats with their own window detection can keep it on; switch it off if they fight.
 
@@ -273,18 +284,24 @@ that time: "The Schlafzimmer window is open, so its heating is resting. It
 picks up again when the window closes." It is removed from the phone when the
 heating comes back. In quiet hours it is skipped.
 
-**After a restart:** a pause that a Home Assistant restart cuts off is not
-lost. When Home Assistant starts and this automation last ran less than
-**Restart recovery** hours (6) ago, it waits up to 5 minutes for the window
+**After a restart or a reload:** a Home Assistant restart cuts off a pause
+that is running, and so does saving this automation (or reloading
+automations after a blueprint update). The pause is not lost. Right after
+the restart or reload, the automation checks two things: it last ran less
+than **Restart recovery** hours (6) ago, and no thermostat of the room is
+heating. Only then does it finish the pause. It waits up to 5 minutes for the
 sensors to report back, then until all windows are closed. Thermostats that
 are still resting then get **Mode after a restart** (heat), or in Frost mode
-**Temperature after a restart** (20 °C). The modes saved before the restart
-are gone, so this has one limit: a thermostat that was already off before the
-window opened is switched on too, if Home Assistant restarts within those
-hours. Frost mode does not have this problem (only thermostats at exactly the
-frost temperature count as resting). Set **Restart recovery** to 0 to switch
-recovery off. In summer it never runs, because the automation has not run
-for months.
+**Temperature after a restart** (20 °C). A pause that ended normally leaves
+the room heating, so a later restart changes nothing.
+
+One limit remains, because the modes saved before the restart are gone: if
+Home Assistant goes down while the room's heating is paused, a thermostat of
+that room that was switched off on purpose is set to **Mode after a restart**
+too. Frost mode avoids this: there, only thermostats at the frost temperature
+count as resting. Set **Restart recovery** to 0 to switch recovery off. In
+summer it never runs, because the automation has not run for months.
+Switching the automation off during a pause leaves the heating as it is.
 
 **Without Cuest and with Cuest:** this blueprint has no quest; it is the same
 either way.
@@ -292,16 +309,16 @@ either way.
 | Input | What it does | Default |
 |---|---|---|
 | Windows | Window contact sensors of the room. | required |
-| Thermostats | Climate entities of the room. | required |
+| Thermostats | Heating thermostats (climate entities) of the room. | required |
 | Room name | Fills `{room}` in the message. | required |
 | Open for | How long a window must be open before the heating rests. | 1 minute |
 | Closed for | How long all windows must be closed before it comes back. | 30 seconds |
 | While open | Off, or Frost temperature. | Off |
-| Frost temperature | Target while a window is open (Frost). | 7 °C |
-| Mode after a restart | Mode for resting thermostats after a restart (Off). | heat |
-| Temperature after a restart | Target for resting thermostats after a restart (Frost). | 20 °C |
+| Frost temperature | Target while a window is open (Frost); a higher thermostat minimum wins. | 7 °C |
+| Mode after a restart | Mode for resting thermostats after a restart or reload (Off). | heat |
+| Temperature after a restart | Target for resting thermostats after a restart or reload (Frost). | 20 °C |
 | Tell me after (minutes) | One message while still open, 0 = never. | 0 |
-| Restart recovery (hours) | Bring resting heating back after a restart within this time, 0 = never. | 6 |
+| Restart recovery (hours) | Bring resting heating back after a restart or reload within this time, 0 = never. | 6 |
 | Phones (optional) | Phones that get the message. | none |
 | Quiet hours start / end | No message in between. | 22:00 / 07:00 |
 | Wording | Title and message. `{room}` is the room name. | English texts |

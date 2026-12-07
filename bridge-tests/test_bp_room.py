@@ -214,3 +214,46 @@ async def test_nothing_to_do_when_in_line(blueprints, freezer) -> None:
     _climate(hass, A, current_temperature=19.5)
     await settle(hass)
     assert calls == []
+
+
+async def test_rest_on_a_thermostat_that_clamps(blueprints, freezer) -> None:
+    """Minimum 7 and step 0.5: rest is sent as 7 and still counts as resting."""
+    hass = blueprints
+    calls = await _setup(hass, freezer, climates={A: ("heat", 20, 19.0)}, rest_band=1)
+    _climate(hass, A, min_temp=7)
+    await settle(hass)
+    _climate(hass, A, current_temperature=20.2)
+    await settle(hass)
+    assert calls == [("climate.set_temperature", A, 7.0)]
+    _climate(hass, A, current_temperature=19.5)
+    await settle(hass)
+    assert len(calls) == 1
+
+
+async def test_target_on_the_thermostat_step(blueprints, freezer) -> None:
+    hass = blueprints
+    calls = await _setup(hass, freezer)
+    hass.states.async_set(TARGET, "20.3", {"min": 5, "max": 28, "step": 0.1})
+    await settle(hass)
+    assert calls == [("climate.set_temperature", A, 20.5)]
+    await at(hass, freezer, "2026-12-08 10:10:00")
+    assert len(calls) == 1
+
+
+async def test_raised_target_ends_a_rest(blueprints, freezer) -> None:
+    hass = blueprints
+    calls = await _setup(hass, freezer, climates={A: ("heat", 20, 19.0)}, rest_band=1)
+    _climate(hass, A, current_temperature=20.5)
+    await settle(hass)
+    assert calls == [("climate.set_temperature", A, 5.0)]
+    hass.states.async_set(TARGET, "21", {"min": 5, "max": 28, "step": 0.5})
+    await settle(hass)
+    assert calls[-1] == ("climate.set_temperature", A, 21.0)
+
+
+async def test_removed_room_sensor_returns_to_internal(blueprints, freezer) -> None:
+    hass = blueprints
+    hass.states.async_set(SEL, "external")
+    calls = await _setup(hass, freezer, sensor_selects=[SEL])
+    await at(hass, freezer, "2026-12-08 10:10:00")
+    assert calls == [("select.select_option", SEL, "internal")]

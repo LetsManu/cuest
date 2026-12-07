@@ -388,6 +388,9 @@ only when the room is the band below the target (19 °C for a 20 °C target).
 The room then swings between the two instead of being held at the top, which
 uses a little less energy. A radiator thermostat measures next to the hot
 radiator, so a room sensor (below) makes the band much more accurate.
+Raising the target ends a rest at once if the room is below the new target.
+The rest temperature is sent within the thermostat's own range and step (a
+thermostat with a 7 °C minimum rests at 7 °C).
 
 **Bedtime hold (optional):** pick a second number helper as memory (its
 minimum must be below any target you use, it means "no value"). From
@@ -399,7 +402,9 @@ the morning. The rest band still works overnight.
 on the radiator). Its reading decides the rest band, and it is sent to the
 thermostats' **external temperature inputs** every 10 minutes and on every
 change. The **sensor choice** selects (Aqara E1: "sensor") are set to
-*external* while the sensor reports and back to *internal* when it does not.
+*external* while the sensor reports and back to *internal* when it does not
+(also when no room sensor is picked, so you can fill in the selects ahead of
+time and add the sensor later).
 
 **Without Cuest and with Cuest:** this blueprint has no quest; it is the same
 either way.

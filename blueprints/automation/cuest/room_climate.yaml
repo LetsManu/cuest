@@ -116,7 +116,7 @@ blueprint:
       selector:
         time:
 mode: queued
-max: 10
+max: 20
 max_exceeded: silent
 triggers:
   - trigger: state
@@ -189,46 +189,43 @@ variables:
     {{ h if h is number and h > hold_min + 0.01 else none }}
   goal: "{{ held if night and held is number else states(target_entity) | float(none) }}"
 actions:
-  # The room sensor's reading goes to the thermostats.
+  # The thermostats use the room sensor while it reports, else their own
+  # (also after the room sensor is removed from this automation).
+  - repeat:
+      for_each: "{{ sensor_selects }}"
+      sequence:
+        - variables:
+            wanted: "{{ 'external' if room_temp is number else 'internal' }}"
+        - if:
+            - condition: template
+              value_template: >-
+                {{ states(repeat.item) not in ['unavailable', 'unknown', wanted] }}
+          then:
+            - action: select.select_option
+              continue_on_error: true
+              target:
+                entity_id: "{{ repeat.item }}"
+              data:
+                option: "{{ wanted }}"
   - if:
       - condition: template
-        value_template: "{{ room_sensors | count > 0 }}"
+        value_template: "{{ room_temp is number }}"
     then:
       - repeat:
-          for_each: "{{ sensor_selects }}"
+          for_each: "{{ external_inputs }}"
           sequence:
-            - variables:
-                wanted: "{{ 'external' if room_temp is number else 'internal' }}"
             - if:
                 - condition: template
                   value_template: >-
-                    {{ states(repeat.item) not in ['unavailable', 'unknown', wanted] }}
+                    {{ trigger.id in ['tick', 'start']
+                       or (states(repeat.item) | float(-100) - room_temp) | abs >= 0.1 }}
               then:
-                - action: select.select_option
+                - action: number.set_value
                   continue_on_error: true
                   target:
                     entity_id: "{{ repeat.item }}"
                   data:
-                    option: "{{ wanted }}"
-      - if:
-          - condition: template
-            value_template: "{{ room_temp is number }}"
-        then:
-          - repeat:
-              for_each: "{{ external_inputs }}"
-              sequence:
-                - if:
-                    - condition: template
-                      value_template: >-
-                        {{ trigger.id in ['tick', 'start']
-                           or (states(repeat.item) | float(-100) - room_temp) | abs >= 0.1 }}
-                  then:
-                    - action: number.set_value
-                      continue_on_error: true
-                      target:
-                        entity_id: "{{ repeat.item }}"
-                      data:
-                        value: "{{ room_temp | round(1) }}"
+                    value: "{{ room_temp | round(1) }}"
   # Bedtime hold: store the target at the start of the night, clear it by day.
   - if:
       - condition: template
@@ -253,6 +250,17 @@ actions:
           then:
             - variables:
                 setpoint: "{{ state_attr(repeat.item, 'temperature') | float(none) }}"
+                step: "{{ state_attr(repeat.item, 'target_temp_step') | float(0.5) or 0.5 }}"
+                lo: "{{ state_attr(repeat.item, 'min_temp') | float(5) }}"
+                hi: "{{ state_attr(repeat.item, 'max_temp') | float(35) }}"
+                # What the thermostat really holds for a value: inside its
+                # range, on its step.
+                rest_at: >-
+                  {% set d = [[rest_temperature | float, lo] | max, hi] | min %}
+                  {{ ((d / step) | round(0, 'ceil') * step) | round(2) }}
+                goal_at: >-
+                  {% set d = [[goal, lo] | max, hi] | min %}
+                  {{ ((d / step) | round(0) * step) | round(2) }}
                 reading: >-
                   {% set x = state_attr(repeat.item, 'current_temperature') | float(none) %}
                   {{ room_temp if room_temp is number else (x if x is number and -30 < x < 60 else none) }}
@@ -260,24 +268,23 @@ actions:
                 # it. Values this automation sets (rest or goal) count as they are.
                 resting: >-
                   {% set sp = setpoint %}
-                  {% set rt = rest_temperature | float %}
+                  {% set near = step / 2 %}
                   {% if trigger.id == 'dial' and trigger.entity_id == repeat.item
-                        and sp is number and (sp - rt) | abs >= 0.05 and (sp - goal) | abs >= 0.05 %}
+                        and sp is number and (sp - rest_at) | abs >= near and (sp - goal_at) | abs >= near %}
                     {% set sp = trigger.from_state.attributes.temperature | float(none) %}
                   {% endif %}
-                  {{ sp is number and sp <= rest_temperature | float + 0.05 }}
+                  {{ sp is number and sp < rest_at + near }}
+                # A new target (or the morning) starts fresh: rest only if the
+                # room is already warm enough for it.
                 rest: >-
                   {% set band = rest_band | float(0) %}
-                  {{ band > 0 and reading is number and goal > rest_temperature | float
-                     and (reading >= goal or (resting and reading > goal - band)) }}
-                desired: >-
-                  {% set d = rest_temperature | float if rest else goal %}
-                  {% set lo = state_attr(repeat.item, 'min_temp') | float(d) %}
-                  {% set hi = state_attr(repeat.item, 'max_temp') | float(d) %}
-                  {{ [[d, lo] | max, hi] | min }}
+                  {% set carry = resting and trigger.id not in ['target', 'morning'] %}
+                  {{ band > 0 and reading is number and goal_at > rest_at
+                     and (reading >= goal or (carry and reading > goal - band)) }}
+                desired: "{{ rest_at if rest else goal_at }}"
             - if:
                 - condition: template
-                  value_template: "{{ setpoint is not number or (setpoint - desired) | abs >= 0.05 }}"
+                  value_template: "{{ setpoint is number and (setpoint - desired) | abs >= step / 2 }}"
               then:
                 - action: climate.set_temperature
                   continue_on_error: true

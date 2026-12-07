@@ -7,6 +7,58 @@ Store integration) installed.
 
 ## Part 1: Start the Cuest server
 
+Pick one option. On a NAS with Portainer, use Option A: it also keeps Cuest
+up to date for you.
+
+### Option A: Portainer (recommended for NAS)
+
+This works on TerraMaster TNAS (TOS 6) and other NAS with Portainer, on both
+Intel/AMD and ARM models. The server image is built for both.
+
+1. In the TOS File Manager, create the folder `/Volume1/DockerAppsData/cuest`.
+   Cuest stores its data there.
+2. In Portainer open **Stacks**, then **Add stack**.
+3. Name it `cuest`. As build method choose **Repository**.
+4. Fill in:
+   - Repository URL: `https://github.com/LetsManu/cuest`
+   - Repository reference: `refs/heads/main`
+   - Compose path: `deploy/portainer/docker-compose.yml`
+5. Under **Environment variables** add:
+   - `CUEST_TZ` = `Europe/Vienna` (your time zone)
+   - `CUEST_DATA` = `/Volume1/DockerAppsData/cuest`
+6. Turn on **GitOps updates**, choose **Polling** with an interval of
+   `5m`, and turn on **Re-pull image** so a new `:latest` image is pulled
+   whenever it changes.
+7. Click **Deploy the stack**.
+
+Check that it runs: open `http://<NAS-IP>:8787/api/health` in a browser. You
+should see `{"ok":true,...}`.
+
+The bridge secret is the file `/Volume1/DockerAppsData/cuest/bridge-secret`
+(the server writes it as `bridge-secret` inside its data folder on first
+start). Open it in the TOS File Manager and copy the text. You will paste it
+into Home Assistant in step 12. When you set up the Home Assistant
+integration, the server address is `http://<NAS-IP>:8787`.
+
+One thing to know the first time: the image is published to GitHub's
+container registry as `ghcr.io/letsmanu/cuest-server`. The publish workflow
+links the package to the public repository, but GitHub can still create a new
+package as private. If Portainer says it cannot pull the image, the repo
+owner opens GitHub, Profile, **Packages**, `cuest-server`, **Package
+settings**, **Change visibility**, and sets it to **Public**. This is needed
+only once.
+
+### Option B: TerraMaster Docker Manager
+
+In Docker Manager open **Project**, create a new project named `cuest`, and
+paste the content of `deploy/portainer/docker-compose.yml` from the
+repository. Replace the `${...}` values with your own: your time zone and the
+data folder (create it first in File Manager). Start the project, then check
+and find the secret as described in Option A. This option does not update
+itself; pull the image again when you want a new version.
+
+### Option C: Docker Compose from source
+
 1. On the PC or NAS that stays on, install Docker (with Docker Compose).
 2. Get the Cuest files. On <https://github.com/LetsManu/cuest> click the green
    **Code** button, then **Download ZIP**, unzip it and open a terminal in that

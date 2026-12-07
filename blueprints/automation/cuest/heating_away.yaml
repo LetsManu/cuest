@@ -1,0 +1,147 @@
+blueprint:
+  name: Cuest - heating eco while away
+  description: >
+    Turns an eco switch on when everyone has been away for a while, and off
+    again when someone comes home or is on the way home. Rooms that use the
+    "keep a room at its temperature" blueprint with this eco switch are kept
+    cooler while it is on, and warm up again before you are back. "On the way
+    home" comes from the Proximity integration: moving towards home and
+    closer than a set distance.
+  domain: automation
+  source_url: https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/heating_away.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    persons:
+      name: People
+      description: Everyone who lives here. Eco starts when none of them is home.
+      selector:
+        entity:
+          filter:
+            domain: person
+          multiple: true
+    eco_switch:
+      name: Eco switch
+      description: The toggle helper (input_boolean) the rooms follow.
+      selector:
+        entity:
+          filter:
+            domain: input_boolean
+    away_delay:
+      name: Away for
+      description: How long everyone must be away before eco starts.
+      default:
+        hours: 0
+        minutes: 15
+        seconds: 0
+      selector:
+        duration:
+    direction:
+      name: Direction of travel (optional)
+      description: >
+        Proximity "nearest direction of travel" sensor (or one per person).
+        Leave empty to go by home and away only.
+      default: []
+      selector:
+        entity:
+          filter:
+            domain: sensor
+          multiple: true
+    distance:
+      name: Distance (optional)
+      description: Proximity "nearest distance" sensor (or one per person).
+      default: []
+      selector:
+        entity:
+          filter:
+            domain: sensor
+          multiple: true
+    near_km:
+      name: Warm up from
+      description: >
+        Eco ends when someone moves towards home and is closer than this.
+        Pick about the distance you travel in the time the rooms need to warm
+        up (often 30 to 60 minutes).
+      default: 25
+      selector:
+        number:
+          min: 1
+          max: 200
+          step: 1
+          unit_of_measurement: km
+    settle_minutes:
+      name: Settled for
+      description: >
+        After a warm-up for the way home, eco starts again only once the
+        direction has not been "towards" for this long (a stop at a traffic
+        light or a shop does not count).
+      default: 20
+      selector:
+        number:
+          min: 5
+          max: 120
+          step: 5
+          unit_of_measurement: min
+mode: queued
+max: 10
+max_exceeded: silent
+triggers:
+  - trigger: state
+    entity_id: !input persons
+    to: ~
+  - trigger: state
+    entity_id: !input direction
+    to: ~
+  - trigger: state
+    entity_id: !input distance
+    to: ~
+  - trigger: time_pattern
+    minutes: /5
+  - trigger: homeassistant
+    event: start
+variables:
+  persons: !input persons
+  eco_switch: !input eco_switch
+  away_delay: !input away_delay
+  direction: !input direction
+  distance: !input distance
+  near_km: !input near_km
+  settle_minutes: !input settle_minutes
+  delay_s: >-
+    {% set d = away_delay %}
+    {{ (d.hours | default(0)) * 3600 + (d.minutes | default(0)) * 60 + (d.seconds | default(0))
+       if d is mapping else 900 }}
+  someone_home: "{{ persons | select('is_state', 'home') | list | count > 0 }}"
+  # Everyone has been somewhere other than home for at least the delay.
+  away_long: >-
+    {{ not someone_home and persons | count > 0
+       and persons | select('is_state', ['unavailable', 'unknown']) | list | count == 0
+       and (expand(persons) | map(attribute='last_changed') | max)
+           <= now() - timedelta(seconds=delay_s | int) }}
+  # Closest distance in km (any unit the sensors report).
+  nearest_km: >-
+    {% set ns = namespace(v=none) %}
+    {% for s in distance %}
+      {% set d = states(s) | float(none) %}
+      {% set u = state_attr(s, 'unit_of_measurement') %}
+      {% set k = d / 1000 if u == 'm' else d * 1.609344 if u == 'mi' else d * 0.0003048 if u == 'ft' else d %}
+      {% if k is number and (ns.v is none or k < ns.v) %}{% set ns.v = k %}{% endif %}
+    {% endfor %}
+    {{ ns.v }}
+  towards: "{{ direction | select('is_state', 'towards') | list | count > 0 }}"
+  approaching: "{{ towards and nearest_km is number and nearest_km <= near_km | float }}"
+  # No direction sensor has said "towards" for a while.
+  settled: >-
+    {{ direction | count == 0 or (not towards and (expand(direction)
+       | map(attribute='last_changed') | max) <= now() - timedelta(minutes=settle_minutes | int)) }}
+  wanted: >-
+    {%- if someone_home or approaching -%}off
+    {%- elif away_long and settled -%}on
+    {%- else -%}{{ states(eco_switch) }}{%- endif -%}
+conditions:
+  - condition: template
+    value_template: "{{ wanted in ['on', 'off'] and not is_state(eco_switch, wanted) }}"
+actions:
+  - action: "input_boolean.turn_{{ wanted }}"
+    target:
+      entity_id: "{{ eco_switch }}"

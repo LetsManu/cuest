@@ -112,9 +112,23 @@ EXAMPLES: dict[str, dict[str, dict]] = {
             "room_sensor": ["sensor.schlafzimmer_temperatur"],
             "external_inputs": ["number.thermostat_schlafzimmer_external_temperature_input"],
             "sensor_selects": ["select.thermostat_schlafzimmer_sensor"],
+            "eco_switch": ["input_boolean.heizung_eco"],
+            "eco_drop": 3,
             "night_hold": "input_number.heizung_schlafzimmer_nacht",
             "night_start": "22:00:00",
             "night_end": "05:30:00",
+        },
+    },
+    "heating_away.yaml": {
+        "minimal": {"persons": ["person.manuel"], "eco_switch": "input_boolean.heizung_eco"},
+        "full": {
+            "persons": ["person.manuel"],
+            "eco_switch": "input_boolean.heizung_eco",
+            "away_delay": {"hours": 0, "minutes": 15, "seconds": 0},
+            "direction": ["sensor.home_nearest_direction_of_travel"],
+            "distance": ["sensor.home_nearest_distance"],
+            "near_km": 25,
+            "settle_minutes": 20,
         },
     },
     "window_open_pause_heating.yaml": {

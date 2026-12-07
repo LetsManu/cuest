@@ -90,6 +90,29 @@ blueprint:
           filter:
             domain: select
           multiple: true
+    eco_switch:
+      name: Eco switch (optional)
+      description: >
+        A toggle helper (input_boolean). While it is on, the room is kept
+        cooler by the eco drop. The "heating eco while away" blueprint turns
+        it on when everyone is away and off on the way home. With several,
+        one that is on is enough.
+      default: []
+      selector:
+        entity:
+          filter:
+            domain: input_boolean
+          multiple: true
+    eco_drop:
+      name: Eco drop
+      description: How much cooler the room is while the eco switch is on.
+      default: 3
+      selector:
+        number:
+          min: 0.5
+          max: 10
+          step: 0.5
+          unit_of_measurement: °C
     night_hold:
       name: Bedtime hold helper (optional)
       description: >
@@ -122,6 +145,10 @@ triggers:
   - trigger: state
     id: target
     entity_id: !input target
+    to: ~
+  - trigger: state
+    id: eco
+    entity_id: !input eco_switch
     to: ~
   - trigger: state
     id: dial
@@ -161,6 +188,8 @@ variables:
   room_sensors: !input room_sensor
   external_inputs: !input external_inputs
   sensor_selects: !input sensor_selects
+  eco_switch: !input eco_switch
+  eco_drop: !input eco_drop
   night_hold: !input night_hold
   night_start: !input night_start
   night_end: !input night_end
@@ -187,7 +216,13 @@ variables:
   held: >-
     {% set h = states(night_hold) | float(none) if night_hold not in ['', none] else none %}
     {{ h if h is number and h > hold_min + 0.01 else none }}
-  goal: "{{ held if night and held is number else states(target_entity) | float(none) }}"
+  # The room's own target: the bedtime value overnight, else the helper.
+  base: >-
+    {% set t = states(target_entity) | float(none) %}
+    {{ held if night and held is number else t }}
+  # Eco (everyone away) lowers it, also overnight.
+  eco: "{{ eco_switch | select('is_state', 'on') | list | count > 0 }}"
+  goal: "{{ base - eco_drop | float(0) if base is number and eco else base }}"
 actions:
   # The thermostats use the room sensor while it reports, else their own
   # (also after the room sensor is removed from this automation).
@@ -230,7 +265,7 @@ actions:
   - if:
       - condition: template
         value_template: >-
-          {{ night_hold not in ['', none] and goal is number
+          {{ night_hold not in ['', none] and base is number
              and ((night and held is none) or (not night and held is number)) }}
     then:
       - action: input_number.set_value
@@ -238,7 +273,7 @@ actions:
         target:
           entity_id: "{{ night_hold }}"
         data:
-          value: "{{ goal if night else hold_min }}"
+          value: "{{ base if night else hold_min }}"
   # Each heating thermostat gets the goal, or the rest temperature while the
   # room is warm enough (rest band).
   - repeat:

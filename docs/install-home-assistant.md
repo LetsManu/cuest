@@ -12,8 +12,8 @@ up to date for you.
 
 ### Option A: Portainer (recommended for NAS)
 
-This works on TerraMaster TNAS (TOS 6) and other NAS with Portainer, on both
-Intel/AMD and ARM models. The server image is built for both.
+This works on TerraMaster TNAS (TOS 6) and other NAS with Portainer on Intel/AMD
+(x86-64) models. On an ARM NAS use Option C (build from source) instead.
 
 1. In the TOS File Manager, create the folder `/Volume1/DockerAppsData/cuest`.
    Cuest stores its data there.

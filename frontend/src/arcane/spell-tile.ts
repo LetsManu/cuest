@@ -1,6 +1,6 @@
 import { html, nothing, css, unsafeCSS, type TemplateResult } from 'lit';
 import type { HassState, HomeAssistant } from '../hass-types';
-import { ArcaneCard, ConfigError, callSafely, fireMoreInfo, isObject, parseService, registerCard, stubEntity, v } from './base';
+import { ArcaneCard, ConfigError, callSafely, fireMoreInfo, isObject, navigate, parseService, registerCard, stubEntity, v } from './base';
 import { ARCANE_COPY } from './copy';
 import { domainOf, num } from './format';
 import { isLightGroup } from './house';
@@ -14,8 +14,10 @@ const TAG = 'cuest-spell-tile';
 const HOLD_MS = 500;
 
 type Variant = 'icon' | 'wide' | 'scene';
-type Action = 'toggle' | 'call-service' | 'more-info' | 'none';
-const ACTIONS: readonly Action[] = ['toggle', 'call-service', 'more-info', 'none'];
+type Action = 'toggle' | 'call-service' | 'more-info' | 'navigate' | 'none';
+const ACTIONS: readonly Action[] = ['toggle', 'call-service', 'more-info', 'navigate', 'none'];
+type HoldAction = 'more-info' | 'navigate' | 'none';
+const HOLD_ACTIONS: readonly HoldAction[] = ['more-info', 'navigate', 'none'];
 const TOGGLE_DOMAINS = ['light', 'switch', 'input_boolean', 'fan'];
 const ON_STATES = ['on', 'playing', 'cleaning'];
 
@@ -23,6 +25,12 @@ interface TapAction {
   action: Action;
   service?: string;
   data?: Record<string, unknown>;
+  navigation_path?: string;
+}
+
+interface Hold {
+  action: HoldAction;
+  navigation_path?: string;
 }
 
 interface TileConfig {
@@ -33,11 +41,19 @@ interface TileConfig {
   tone: 'gold' | 'green';
   state_text?: string;
   tap_action?: TapAction;
+  hold_action?: Hold;
 }
 
 const str = (x: unknown): string => (typeof x === 'string' ? x.trim() : '');
 
-type Effective = 'toggle' | 'turn_on' | 'press' | 'service' | 'more-info' | 'none';
+type Effective = 'toggle' | 'turn_on' | 'press' | 'service' | 'more-info' | 'navigate' | 'none';
+
+/** Reads `navigation_path`: an app path that starts with a single "/". */
+const navPath = (o: Record<string, unknown>, where: string): string => {
+  const p = v.str(o, 'navigation_path', where);
+  if (!p || !p.startsWith('/') || p.startsWith('//')) throw new ConfigError(`${where}: "navigation_path" must be a path starting with /`);
+  return p;
+};
 
 interface Parts {
   pre: string;
@@ -128,10 +144,19 @@ export class CuestSpellTile extends ArcaneCard<TileConfig> {
           tap.data = ta.data;
         }
       }
+      if (action === 'navigate') tap.navigation_path = navPath(ta, where);
       cfg.tap_action = tap;
     }
-    if (!cfg.entity && cfg.tap_action?.action !== 'call-service') {
-      throw new ConfigError(`${TAG}: needs an "entity" or a call-service "tap_action"`);
+    const ha = raw.hold_action;
+    if (ha !== undefined && ha !== null) {
+      const where = `${TAG}: "hold_action"`;
+      if (!isObject(ha)) throw new ConfigError(`${where} must be an object`);
+      const hold: Hold = { action: v.oneOf(ha, 'action', where, HOLD_ACTIONS, 'more-info') };
+      if (hold.action === 'navigate') hold.navigation_path = navPath(ha, where);
+      cfg.hold_action = hold;
+    }
+    if (!cfg.entity && cfg.tap_action?.action !== 'call-service' && cfg.tap_action?.action !== 'navigate') {
+      throw new ConfigError(`${TAG}: needs an "entity" or a call-service or navigate "tap_action"`);
     }
     return cfg;
   }
@@ -182,6 +207,7 @@ export class CuestSpellTile extends ArcaneCard<TileConfig> {
     if (a === 'call-service') return 'service';
     if (a === 'toggle') return 'toggle';
     if (a === 'more-info') return 'more-info';
+    if (a === 'navigate') return 'navigate';
     if (a === 'none') return 'none';
     const d = cfg.entity ? domainOf(cfg.entity) : '';
     if (TOGGLE_DOMAINS.includes(d)) return 'toggle';
@@ -203,6 +229,10 @@ export class CuestSpellTile extends ArcaneCard<TileConfig> {
     let call: (() => Promise<unknown>) | null = null;
     if (eff === 'more-info') {
       if (id) fireMoreInfo(this, id);
+      return;
+    }
+    if (eff === 'navigate') {
+      if (cfg.tap_action?.navigation_path) navigate(cfg.tap_action.navigation_path);
       return;
     }
     if (eff === 'toggle' && id) {
@@ -228,13 +258,15 @@ export class CuestSpellTile extends ArcaneCard<TileConfig> {
 
   private down(): void {
     const id = this.config.entity;
+    const hold = this.config.hold_action ?? { action: 'more-info' as const };
     this.stopHold();
     this._held = false;
-    if (!id) return;
+    if (hold.action === 'none' || (hold.action === 'more-info' && !id)) return;
     this._holdTimer = setTimeout(() => {
       this._holdTimer = undefined;
       this._held = true;
-      fireMoreInfo(this, id);
+      if (hold.action === 'navigate' && hold.navigation_path) navigate(hold.navigation_path);
+      else if (id) fireMoreInfo(this, id);
     }, HOLD_MS);
   }
 

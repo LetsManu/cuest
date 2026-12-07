@@ -341,18 +341,20 @@ sources:
 
 ### cuest-spell-tile
 
-A tile that casts a spell: toggle a light, activate a scene or call a service.
-Hold a tile for half a second to open its more-info dialog.
+A tile that casts a spell: toggle a light, activate a scene, call a service or
+open another page. Hold a tile for half a second to open its more-info dialog,
+or what `hold_action` says.
 
 | Option | Default | Notes |
 |---|---|---|
 | `variant` | `icon` | `icon` (square), `wide` (with state text) or `scene` (slim). |
-| `entity` | none | Needed unless the tap action is `call-service`. |
+| `entity` | none | Needed unless the tap action is `call-service` or `navigate`. |
 | `name` | friendly name | Label. |
 | `icon` | by entity | `bulb`, `tv`, `pc`, `shield`, `spark`, or an `mdi:` name. |
 | `tone` | `gold` | `gold` or `green`. |
 | `state_text` | the state | `wide` only: replaces the state text. |
-| `tap_action` | toggle for light, switch, input_boolean and fan; activate for scene and script; press for button; otherwise more-info | `action`: `toggle`, `call-service`, `more-info` or `none`. With `call-service`: `service` and optional `data`. A `tap_action` without `action` toggles a light, switch, input_boolean or fan tile; for any other tile, or with a `service`, `action` is required. |
+| `tap_action` | toggle for light, switch, input_boolean and fan; activate for scene and script; press for button; otherwise more-info | `action`: `toggle`, `call-service`, `more-info`, `navigate` or `none`. With `navigate`: `navigation_path`, a path starting with `/` (for example `/config/automation/edit/<id>`). With `call-service`: `service` and optional `data`. A `tap_action` without `action` toggles a light, switch, input_boolean or fan tile; for any other tile, or with a `service`, `action` is required. |
+| `hold_action` | more-info | `action`: `more-info`, `navigate` (with `navigation_path`) or `none`. |
 
 ```yaml
 type: custom:cuest-spell-tile

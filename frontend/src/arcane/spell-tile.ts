@@ -252,8 +252,8 @@ export class CuestSpellTile extends ArcaneCard<TileConfig> {
     if (cfg.state_text) return { pre: cfg.state_text, post: '' };
     if (!cfg.entity) return null;
     const d = domainOf(cfg.entity);
+    if (d === 'scene' || d === 'button') return { pre: d === 'button' ? C.spellPress : C.spellRun, post: '' };
     if (s.state === 'unavailable' || s.state === 'unknown') return { pre: '—', post: '' };
-    if (d === 'scene' || d === 'button') return null;
     if (d === 'light') {
       if (s.state !== 'on') return { pre: s.state === 'off' ? C.spellOff : '—', post: '' };
       const n = this.groupOn(h, s);

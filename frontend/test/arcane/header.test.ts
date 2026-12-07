@@ -123,10 +123,18 @@ describe('header phone', () => {
     expect(css).toMatch(/:host\{[^}]*container-type:inline-size/);
     const m = css.match(/@container \(max-width:\s*600px\)\{(.*?)\n\s*\}/s);
     expect(m).not.toBeNull();
-    expect(m![1]).toMatch(/\.orbrow\{[^}]*display:grid[^}]*repeat\(3/);
+    expect(m![1]).toMatch(/\.orbrow\{[^}]*display:grid[^}]*repeat\(var\(--orbs/);
     expect(m![1]).toMatch(/\.orbitem svg\.orb\{[^}]*width:56px[^}]*height:56px/);
     const el = await mount(TAG, { variant: 'wide', orbs: [{ preset: 'online' }, { preset: 'lights' }, { preset: 'health' }] }, fakeHass({ states: lights(1) }));
     expect(root(el).querySelector('.orbrow .orbitem svg.orb')).not.toBeNull();
+  });
+
+  it('sets --orbs from the orb count so a 4th orb does not wrap alone', async () => {
+    const mk = (n: number) => mount(TAG, { variant: 'wide', orbs: Array.from({ length: n }, () => ({ preset: 'online' })) }, fakeHass({ states: lights(1) }));
+    for (const n of [1, 3, 4]) {
+      const el = await mk(n);
+      expect(root(el).querySelector<HTMLElement>('.orbrow')!.getAttribute('style')).toMatch(new RegExp(`--orbs:\\s*${n}\\b`));
+    }
   });
 
   it('flickers lit windows but honours reduced motion', () => {

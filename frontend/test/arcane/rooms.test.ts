@@ -5,7 +5,7 @@ import '../../src/arcane/rooms';
 const TAG = 'cuest-rooms-card';
 const root = (el: HTMLElement) => el.shadowRoot!;
 const rowTexts = (el: HTMLElement) => Array.from(root(el).querySelectorAll('.row')).map((r) => r.textContent!.replace(/\s+/g, ' ').trim());
-const T = (v: string) => st(v, { device_class: 'temperature', unit_of_measurement: '°C' });
+const T = (v: string, extra: Record<string, unknown> = {}) => st(v, { device_class: 'temperature', unit_of_measurement: '°C', ...extra });
 
 function house(language = 'en') {
   return fakeHass({
@@ -197,5 +197,39 @@ describe('rooms card', () => {
     el.hass = h;
     await el.updateComplete;
     expect(rowTexts(el)).toEqual(['Küche 22.5° 1 lit']);
+  });
+});
+
+describe('climate and appliance sensors', () => {
+  const areas = { kuche: { area_id: 'kuche', name: 'Küche' } };
+  it('accepts a climate entity as temperature override, with the plausibility rule', async () => {
+    const h = fakeHass({ areas, states: { 'climate.k': st('heat', { current_temperature: 21.4 }), 'climate.bad': st('heat', { current_temperature: -327 }) } });
+    const ok = await mount(TAG, { areas: [{ area: 'Küche', temperature: 'climate.k' }] }, h);
+    expect(rowTexts(ok)).toEqual(['Küche 21.4° dark']);
+    const bad = await mount(TAG, { areas: [{ area: 'Küche', temperature: 'climate.bad' }] }, h);
+    expect(rowTexts(bad)[0]).toContain('check');
+  });
+  it('auto-pick skips oven, fridge and similar appliance sensors', async () => {
+    const mk = (extra: Record<string, ReturnType<typeof T>>) =>
+      fakeHass({
+        areas,
+        states: { 'sensor.herd_temperature_measurement': T('0'), 'sensor.kuehl': T('4', { friendly_name: 'x' }), ...extra },
+        entities: { 'sensor.herd_temperature_measurement': { area_id: 'kuche' }, 'sensor.kuehl': { area_id: 'kuche', device_id: 'd1' }, 'sensor.raum': { area_id: 'kuche' } },
+        devices: { d1: { id: 'd1', name: 'Kühlschrank' } },
+      });
+    expect(rowTexts(await mount(TAG, { areas: ['Küche'] }, mk({ 'sensor.raum': T('22') })))[0]).toContain('22°');
+    expect(rowTexts(await mount(TAG, { areas: ['Küche'] }, mk({})))[0]).toMatch(/—/);
+  });
+  it('auto-pick prefers climate current_temperature over appliance sensors and plain sensors', async () => {
+    const h = fakeHass({
+      areas,
+      states: { 'climate.kueche': st('heat', { current_temperature: 20.5 }), 'sensor.herd_temperature_measurement': T('0'), 'sensor.raum': T('22') },
+      entities: { 'climate.kueche': { area_id: 'kuche' }, 'sensor.herd_temperature_measurement': { area_id: 'kuche' }, 'sensor.raum': { area_id: 'kuche' } },
+    });
+    expect(rowTexts(await mount(TAG, { areas: ['Küche'] }, h))[0]).toContain('20.5°');
+  });
+  it('rejects other domains for the override', () => {
+    const c = document.createElement(TAG) as unknown as { setConfig(c: unknown): void };
+    expect(() => c.setConfig({ areas: [{ area: 'x', temperature: 'light.a' }] })).toThrow();
   });
 });

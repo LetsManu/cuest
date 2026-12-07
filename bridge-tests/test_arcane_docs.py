@@ -196,3 +196,10 @@ def test_trail_scale_option_is_documented():
     assert row.group(1).strip() == "`separate`"
     assert "shared" in row.group(2)
     assert "Both lines share one scale" not in section
+
+
+def test_docs_say_unknown_keys_are_ignored_not_errors():
+    text = DOC.read_text(encoding="utf-8")
+    assert "visibility" in text and "grid_options" in text
+    assert "ignored without an error" in text
+    assert "unknown keys are errors" not in text.lower()

@@ -214,7 +214,7 @@ function findFaults(h: HomeAssistant, opts: { batteryThreshold: number; exclude:
       faults.push(f);
       const did = h.entities?.[id]?.device_id;
       if (did) batteryByDevice.set(did, f);
-    } else if (id.startsWith('binary_sensor.') && cls === 'problem') {
+    } else if ((id.startsWith('binary_sensor.') || id.startsWith('sensor.')) && cls === 'problem') {
       checked.add(id);
       if (s.state === 'on') problems.push(id);
     } else if (id.startsWith('sensor.') && cls === 'temperature') {
@@ -407,9 +407,18 @@ export function plausibleCelsius(v: number, unit: unknown): number | null {
 
 function plausibleTemp(h: HomeAssistant, id: string): number | null {
   const s = h.states[id];
-  const v = s ? num(s.state) : null;
+  const v = s ? (id.startsWith('climate.') ? num(attr(s, 'current_temperature')) : num(s.state)) : null;
   if (v === null) return null;
   return plausibleCelsius(v, attr(s, 'unit_of_measurement'));
+}
+
+const APPLIANCE = /(^|[^a-z])(oven|herd|backofen|stove|ofen|kuhlschrank|kuehlschrank|fridge|freezer|gefrier)/;
+
+/** Oven, fridge and similar sensors measure the appliance, not the room. Names are case- and umlaut-folded. */
+function isApplianceSensor(h: HomeAssistant, id: string): boolean {
+  const d = deviceOf(h, id);
+  const names = [d?.name_by_user, d?.name, attr(h.states[id], 'friendly_name'), id.slice(id.indexOf('.') + 1)];
+  return names.some((n) => typeof n === 'string' && foldNames(n).some((f) => APPLIANCE.test(f)));
 }
 
 function deviceBatteryLow(h: HomeAssistant, entityId: string, threshold: number): boolean {
@@ -442,13 +451,19 @@ function buildRooms(h: HomeAssistant, opts: { areas?: RoomConfig[]; batteryThres
     for (const area of Object.values(h.areas ?? {}).sort((a, b) => a.name.localeCompare(b.name))) wanted.push({ area });
   }
   return wanted.map(({ area, name, temperature }) => {
+    const inArea = (id: string): boolean => areaOf(h, id) === area.area_id;
     const candidates = temperature
       ? h.states[temperature]
         ? [temperature]
         : []
-      : Object.keys(h.states)
-          .filter((id) => id.startsWith('sensor.') && attr(h.states[id], 'device_class') === 'temperature' && areaOf(h, id) === area.area_id)
-          .sort();
+      : [
+          ...Object.keys(h.states)
+            .filter((id) => id.startsWith('climate.') && inArea(id) && num(attr(h.states[id], 'current_temperature')) !== null)
+            .sort(),
+          ...Object.keys(h.states)
+            .filter((id) => id.startsWith('sensor.') && attr(h.states[id], 'device_class') === 'temperature' && inArea(id) && !isApplianceSensor(h, id))
+            .sort(),
+        ];
     let temp: number | null = null;
     let tempState: RoomRow['tempState'] = 'none';
     if (candidates.length) {

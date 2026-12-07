@@ -287,22 +287,27 @@ heating comes back. In quiet hours it is skipped.
 
 **After a restart or a reload:** a Home Assistant restart cuts off a pause
 that is running, and so does saving this automation (or reloading
-automations after a blueprint update). The pause is not lost. Right after
-the restart or reload, the automation checks two things: it last ran less
-than **Restart recovery** hours (6) ago, and no thermostat of the room is
-heating. Only then does it finish the pause. It waits up to 5 minutes for the
-sensors to report back, then until all windows are closed. Thermostats that
-are still resting then get **Mode after a restart** (heat), or in Frost mode
-**Temperature after a restart** (20 °C). A pause that ended normally leaves
-the room heating, so a later restart changes nothing.
+automations after a blueprint update). The pause is not lost:
 
-One limit remains, because the modes saved before the restart are gone: if
-Home Assistant goes down while the room's heating is paused, a thermostat of
-that room that was switched off on purpose is set to **Mode after a restart**
-too. Frost mode avoids this: there, only thermostats at the frost temperature
-count as resting. Set **Restart recovery** to 0 to switch recovery off. In
-summer it never runs, because the automation has not run for months.
-Switching the automation off during a pause leaves the heating as it is.
+- **After a restart**, the automation finishes the pause if it last ran less
+  than **Restart recovery** hours (6) ago and no thermostat of the room is
+  heating. It waits up to 5 minutes for the sensors to report back, then until
+  all windows are closed.
+- **After a reload or an edit of automations**, it only does this if a window
+  of the room is open right now or the pause started in the last 10 minutes.
+  Editing some other automation later in the day changes nothing.
+
+Thermostats that are still resting then get **Mode after a restart** (heat),
+or in Frost mode **Temperature after a restart** (20 °C). A pause that ended
+normally leaves the room heating, so a later restart changes nothing.
+
+One limit remains: after a restart within **Restart recovery** hours of a
+pause, a room whose thermostats are all off by hand is set to **Mode after a
+restart**. Set **Restart recovery** to 0 to turn recovery off. In Frost mode
+only thermostats at the frost temperature count as resting, so a thermostat
+switched off by hand is never switched on. In summer recovery never runs,
+because the automation has not run for months. Switching the automation off
+during a pause leaves the heating as it is.
 
 **Without Cuest and with Cuest:** this blueprint has no quest; it is the same
 either way.

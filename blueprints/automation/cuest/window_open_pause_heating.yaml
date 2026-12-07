@@ -116,9 +116,10 @@ blueprint:
     recover_hours:
       name: Restart recovery (hours)
       description: >
-        After a restart or reload, bring the heating back only if this
-        automation last ran within this many hours and no thermostat of the
-        room is heating. 0 = never.
+        After a restart, bring the heating back only if this automation last
+        ran within this many hours and no thermostat of the room is heating.
+        After a reload or an edit of automations, also only while a window is
+        open or the pause started in the last 10 minutes. 0 = never.
       default: 6
       selector:
         number:
@@ -176,8 +177,10 @@ triggers:
   - trigger: homeassistant
     id: start
     event: start
+  # Any automation edit in the house fires this, so it acts only when the
+  # pause can still be running (see the condition).
   - trigger: event
-    id: start
+    id: reload
     event_type: automation_reloaded
 variables:
   windows: !input windows
@@ -216,21 +219,29 @@ variables:
     {% set last = this.attributes.last_triggered if this is not none else none %}
     {{ ((now().timestamp() - as_timestamp(last)) / 3600) if last else none }}
 conditions:
-  # open: something to rest (nothing in summer). start: only shortly after
-  # this automation ran, and only while no thermostat of the room heats (the
-  # pause may have been cut off by the restart or reload).
+  # open: something to rest (nothing in summer). start / reload: only
+  # shortly after this automation ran, and only while no thermostat of the
+  # room heats (the pause may have been cut off). A reload also needs a window
+  # open now or a pause from the last 10 minutes, so editing some other
+  # automation never switches on a room that was turned off by hand.
   - condition: template
     value_template: >-
       {% if trigger.id == 'open' %}
         {{ saved | count > 0 }}
       {% else %}
-        {{ saved | count == 0 and recover_hours | float > 0 and last_age_hours is number
-           and last_age_hours < recover_hours | float }}
+        {% set recent = saved | count == 0 and recover_hours | float > 0
+           and last_age_hours is number and last_age_hours < recover_hours | float %}
+        {% if trigger.id == 'reload' %}
+          {{ recent and (windows | select('is_state', 'on') | list | count > 0
+                         or last_age_hours < 10 / 60) }}
+        {% else %}
+          {{ recent }}
+        {% endif %}
       {% endif %}
 actions:
   - if:
       - condition: template
-        value_template: "{{ trigger.id == 'start' }}"
+        value_template: "{{ trigger.id in ['start', 'reload'] }}"
     then:
       # Zigbee sensors report back a little after Home Assistant starts.
       - wait_template: >-
@@ -305,7 +316,7 @@ actions:
           - condition: template
             value_template: >-
               {{ still_open_notify_after | int > 0
-                 and (trigger.id == 'start'
+                 and (trigger.id in ['start', 'reload']
                       or now().timestamp() - started >= still_open_notify_after | int * 60) }}
         then:
           - repeat:

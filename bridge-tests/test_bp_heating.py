@@ -454,22 +454,58 @@ async def test_second_restart_does_not_chain(blueprints, freezer) -> None:
 
 
 async def test_reload_during_a_pause_recovers(blueprints, freezer) -> None:
-    """Important 2: saving the automation (a reload) mid-pause cuts off the run."""
+    """Important 2: saving the automation (a reload) mid-pause cuts off the run.
+
+    20 minutes into the pause, so the open window is what lets the reload act.
+    """
     hass = blueprints
     calls, _ = await _setup(hass, freezer, climates={A: ("heat", 21)})
     await _set(hass, freezer, "2026-12-08 10:00", WIN, "on")
     await at(hass, freezer, "2026-12-08 10:01")
     assert calls == [("set_hvac_mode", A, "off")]
-    await at(hass, freezer, "2026-12-08 10:05")
+    await at(hass, freezer, "2026-12-08 10:20")
     await add_automation(hass, HEATING, {"windows": [WIN], "climates": [A],
                                          "room_name": "Schlafzimmer",
                                          "close_delay": {"hours": 0, "minutes": 1, "seconds": 0}})
-    await at(hass, freezer, "2026-12-08 10:08")
+    await at(hass, freezer, "2026-12-08 10:23")
     assert len(calls) == 1
+    await _set(hass, freezer, "2026-12-08 10:25", WIN, "off")
+    await at(hass, freezer, "2026-12-08 10:25:30")
+    assert len(calls) == 1  # the new close delay applies
+    await at(hass, freezer, "2026-12-08 10:26")
+    assert calls[1:] == [("set_hvac_mode", A, "heat")]
+
+
+async def test_reload_after_a_finished_pause_leaves_a_room_off_by_hand(blueprints, freezer) -> None:
+    """N1: editing some other automation 2 h later must not switch the room back on."""
+    hass = blueprints
+    calls, _ = await _setup(hass, freezer, climates={A: ("heat", 21)})
+    await _set(hass, freezer, "2026-12-08 10:00", WIN, "on")
+    await at(hass, freezer, "2026-12-08 10:01")
     await _set(hass, freezer, "2026-12-08 10:10", WIN, "off")
     await at(hass, freezer, "2026-12-08 10:10:30")
-    assert len(calls) == 1  # the new close delay applies
-    await at(hass, freezer, "2026-12-08 10:11")
+    assert len(calls) == 2
+    await _set(hass, freezer, "2026-12-08 11:00", A, "off")  # switched off on purpose
+    await at(hass, freezer, "2026-12-08 12:00")
+    await add_automation(hass, HEATING, {"windows": [WIN2], "climates": [B],
+                                         "room_name": "Bad"}, alias="other")
+    hass.bus.async_fire("automation_reloaded")
+    await settle(hass)
+    await at(hass, freezer, "2026-12-08 12:10")
+    assert len(calls) == 2 and hass.states.get(A).state == "off"
+
+
+async def test_reload_right_after_a_pause_recovers(blueprints, freezer) -> None:
+    """Window closed, then the automation is saved before the close delay ran out."""
+    hass = blueprints
+    calls, _ = await _setup(hass, freezer, climates={A: ("heat", 21)})
+    await _set(hass, freezer, "2026-12-08 10:00", WIN, "on")
+    await at(hass, freezer, "2026-12-08 10:01")
+    await _set(hass, freezer, "2026-12-08 10:05:00", WIN, "off")
+    await at(hass, freezer, "2026-12-08 10:05:10")
+    await add_automation(hass, HEATING, {"windows": [WIN], "climates": [A],
+                                         "room_name": "Schlafzimmer", "recover_hours": 5})
+    await at(hass, freezer, "2026-12-08 10:05:40")
     assert calls[1:] == [("set_hvac_mode", A, "heat")]
 
 

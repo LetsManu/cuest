@@ -398,6 +398,10 @@ minimum must be below any target you use, it means "no value"). From
 bedtime: the dial is set back to it, and a change on the dashboard waits until
 the morning. The rest band still works overnight.
 
+**Eco (optional):** pick a toggle helper as **Eco switch**. While it is on
+the room is kept **Eco drop** (3 °C) cooler, also overnight. The
+[eco while away](#heating-eco-while-away) blueprint switches it for you.
+
 **Room sensor (optional):** a temperature sensor somewhere in the room (not
 on the radiator). Its reading decides the rest band, and it is sent to the
 thermostats' **external temperature inputs** every 10 minutes and on every
@@ -418,6 +422,8 @@ either way.
 | Room sensor | Temperature sensor in the room. | none |
 | Thermostat external temperature inputs | Number entities that get the room sensor's reading. | none |
 | Thermostat sensor choice | Select entities set to external / internal. | none |
+| Eco switch | Toggle helper(s); while on, the room is cooler by the eco drop. | none |
+| Eco drop | How much cooler with eco on. | 3 °C |
 | Bedtime hold helper | Second number helper; turns the bedtime hold on. | none |
 | Bedtime / Morning | The bedtime hold's hours. | 22:00 / 05:30 |
 
@@ -432,6 +438,45 @@ external_inputs: [number.thermostat_schlafzimmer_external_temperature_input]
 sensor_selects: [select.thermostat_schlafzimmer_sensor]
 night_hold: input_number.heizung_schlafzimmer_nacht
 ```
+
+## Heating: eco while away
+
+[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FLetsManu%2Fcuest%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcuest%2Fheating_away.yaml)
+
+Import URL:
+`https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/heating_away.yaml`
+
+Turns an **eco switch** (a toggle helper) on when everyone has been away for
+**Away for** (15 minutes), and off when someone comes home. Pick the same
+switch as **Eco switch** in each room's
+[keep a room at its temperature](#heating-keep-a-room-at-its-temperature)
+automation: the rooms then drop by their **Eco drop** (3 °C) while it is on.
+You can also flip the switch by hand on a dashboard.
+
+**Warm up on the way home (optional):** add the
+[Proximity](https://www.home-assistant.io/integrations/proximity/) integration
+for the Home zone and pick its "nearest direction of travel" and "nearest
+distance" sensors. Eco then ends as soon as someone moves towards home and is
+closer than **Warm up from** (25 km), so the rooms are warm when you arrive.
+After that, eco starts again only once nobody has moved towards home for
+**Settled for** (20 minutes), so a red light or a quick stop does not cool
+the rooms again.
+
+Presence comes from the people's phones (the Home Assistant Companion app
+with location access set to *Always*). Make the Home zone at least 100 m wide.
+
+**Without Cuest and with Cuest:** this blueprint has no quest; it is the same
+either way.
+
+| Input | What it does | Default |
+|---|---|---|
+| People | Everyone who lives here. | required |
+| Eco switch | Toggle helper the rooms follow. | required |
+| Away for | How long everyone must be away before eco starts. | 15 minutes |
+| Direction of travel | Proximity direction sensor(s). | none |
+| Distance | Proximity distance sensor(s). | none |
+| Warm up from | Eco ends when someone heads home and is this close. | 25 km |
+| Settled for | Time without "towards" before eco starts again. | 20 minutes |
 
 ## Fresh air: airing reminder
 

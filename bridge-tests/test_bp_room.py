@@ -14,6 +14,7 @@ HOLD = "input_number.heizung_schlafzimmer_nacht"
 SENSOR = "sensor.schlafzimmer_temperatur"
 EXT = "number.thermostat_schlafzimmer_external_temperature_input"
 SEL = "select.thermostat_schlafzimmer_sensor"
+ECO = "input_boolean.heizung_eco"
 
 
 def mock_world(hass, climates: dict[str, tuple], target: float = 20, hold: float | None = None):
@@ -257,3 +258,35 @@ async def test_removed_room_sensor_returns_to_internal(blueprints, freezer) -> N
     calls = await _setup(hass, freezer, sensor_selects=[SEL])
     await at(hass, freezer, "2026-12-08 10:10:00")
     assert calls == [("select.select_option", SEL, "internal")]
+
+
+async def test_eco_lowers_the_room(blueprints, freezer) -> None:
+    hass = blueprints
+    hass.states.async_set(ECO, "off")
+    calls = await _setup(hass, freezer, eco_switch=[ECO], eco_drop=3)
+    hass.states.async_set(ECO, "on")
+    await settle(hass)
+    assert calls == [("climate.set_temperature", A, 17.0)]
+    # The dial is set back to the eco value.
+    _climate(hass, A, temperature=22)
+    await settle(hass)
+    assert calls[-1] == ("climate.set_temperature", A, 17.0)
+    hass.states.async_set(ECO, "off")
+    await settle(hass)
+    assert calls[-1] == ("climate.set_temperature", A, 20.0)
+
+
+async def test_eco_at_bedtime_stores_the_plain_target(blueprints, freezer) -> None:
+    hass = blueprints
+    hass.states.async_set(ECO, "on")
+    calls = await _setup(hass, freezer, start="2026-12-08 21:55", hold=5, night_hold=HOLD,
+                         eco_switch=[ECO], eco_drop=3)
+    await at(hass, freezer, "2026-12-08 22:00:00")
+    assert ("input_number.set_value", HOLD, 20.0) in calls
+    assert calls[-1] == ("climate.set_temperature", A, 17.0)
+    # Home at night: back to the bedtime value, not a dashboard change.
+    hass.states.async_set(TARGET, "18", {"min": 5, "max": 28, "step": 0.5})
+    await settle(hass)
+    hass.states.async_set(ECO, "off")
+    await settle(hass)
+    assert calls[-1] == ("climate.set_temperature", A, 20.0)

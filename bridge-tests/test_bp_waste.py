@@ -3,23 +3,26 @@
 from __future__ import annotations
 
 import datetime as dt
-import logging
 
 import pytest
 
-from homeassistant.const import EVENT_CALL_SERVICE
-from homeassistant.core import callback
+import voluptuous as vol
+
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
+
+from pytest_homeassistant_custom_component.common import async_mock_service
 
 from blueprint_harness import (
     CUEST_SENSOR,
     TZ,
     add_automation,
     at,
+    automation_warnings,
     mock_calendar,
     mock_cuest,
     mock_phone,
+    record_service_calls,
     set_cuest_state,
 )
 
@@ -30,23 +33,6 @@ BIO_PAPER = [
     {"summary": "Biotonne", "start": "2026-12-09", "end": "2026-12-10"},
     {"summary": "Papiertonne ", "start": "2026-12-09", "end": "2026-12-10"},
 ]
-
-
-def _record_service_calls(hass) -> list[str]:
-    """Service calls in the order they were made ("domain.service")."""
-    order: list[str] = []
-
-    @callback
-    def record(event) -> None:
-        order.append(f"{event.data['domain']}.{event.data['service']}")
-
-    hass.bus.async_listen(EVENT_CALL_SERVICE, record)
-    return order
-
-
-def _automation_warnings(caplog) -> list:
-    return [r for r in caplog.records
-            if r.name.startswith("homeassistant.components.automation") and r.levelno >= logging.WARNING]
 
 
 def _local(text: str) -> dt.datetime:
@@ -74,7 +60,7 @@ async def _setup(hass, freezer, events, *, cuest=True, cuest_kwargs=None, alias=
 async def test_waste_evening_names_bins(blueprints, freezer) -> None:
     hass = blueprints
     phone, calls = await _setup(hass, freezer, BIO_PAPER)
-    order = _record_service_calls(hass)
+    order = record_service_calls(hass)
     await at(hass, freezer, "2026-12-08 17:59")
     assert phone == [] and calls["add_quest"] == []
     await at(hass, freezer, "2026-12-08 18:00")
@@ -108,14 +94,40 @@ async def test_waste_german_wording(blueprints, freezer) -> None:
     assert calls["add_quest"][0].data["title"] == "Biotonne und Papiertonne rausstellen"
 
 
-async def test_waste_quest_title_is_clamped(blueprints, freezer) -> None:
+async def test_waste_blueprint_clamps_the_quest_title(blueprints, freezer) -> None:
+    """F1: the blueprint itself trims, cuts to 120 and falls back when blank.
+
+    The bridge clamps too, so add_quest is replaced by a strict stand-in that
+    refuses anything the blueprint should have clamped.
+    """
     hass = blueprints
-    _, calls = await _setup(hass, freezer, BIO_PAPER[:1], quest_title="   ")
+    await _setup(hass, freezer, BIO_PAPER[:1], quest_title="   ")
+    hass.services.async_remove("cuest", "add_quest")
+    strict = async_mock_service(hass, "cuest", "add_quest", schema=vol.Schema(
+        {vol.Required("title"): vol.All(str, vol.Length(min=1, max=120),
+                                        lambda t: t if t == t.strip() else vol.Invalid("untrimmed"))},
+        extra=vol.ALLOW_EXTRA,
+    ))
     await add_automation(hass, WASTE, {
-        "calendar": CAL, "cuest_sensor": CUEST_SENSOR, "quest_title": "x" * 200 + " {types}",
+        "calendar": CAL, "cuest_sensor": CUEST_SENSOR, "quest_title": "x" * 119 + " {types}",
     }, alias="long")
     await at(hass, freezer, "2026-12-08 18:00")
-    assert sorted(c.data["title"] for c in calls["add_quest"]) == ["Carry out Biotonne", "x" * 120]
+    assert sorted(c.data["title"] for c in strict) == ["Carry out Biotonne", "x" * 119]
+
+
+async def test_waste_bin_names_are_unique_ignoring_case(blueprints, freezer) -> None:
+    hass = blueprints
+    events = [
+        {"summary": "Biotonne", "start": "2026-12-09", "end": "2026-12-10"},
+        {"summary": " biotonne ", "start": "2026-12-09", "end": "2026-12-10"},
+        {"summary": "BIOTONNE", "start": "2026-12-09", "end": "2026-12-10"},
+    ]
+    phone, calls = await _setup(hass, freezer, events)
+    await at(hass, freezer, "2026-12-08 18:00")
+    assert _sent(phone) == [
+        ("Bins tomorrow", "Tomorrow: Biotonne. Tonight is a good time to put them out.")
+    ]
+    assert calls["add_quest"][0].data["title"] == "Carry out Biotonne"
 
 
 THREE = [
@@ -284,7 +296,7 @@ async def test_waste_quest_already_there_is_fine(blueprints, freezer, caplog) ->
     phone, calls = await _setup(hass, freezer, BIO_PAPER, cuest_kwargs={"created": False})
     await at(hass, freezer, "2026-12-08 18:00")
     assert len(phone) == 1 and len(calls["add_quest"]) == 1
-    assert not _automation_warnings(caplog)
+    assert not automation_warnings(caplog)
 
 
 async def test_waste_two_calendars(blueprints, freezer) -> None:

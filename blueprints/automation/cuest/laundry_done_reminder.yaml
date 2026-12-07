@@ -14,9 +14,11 @@ blueprint:
     done_entity:
       name: Done sensor
       description: >
-        The washer's "finished" sensor: a binary sensor that turns on when a
-        wash completes, or a sensor whose state turns into a done state like
-        "Ende". Several minutes of polling delay are fine.
+        The washer's "finished" sensor. Best is a binary sensor that turns on
+        when a wash completes (for example "run completed"). A sensor whose
+        state turns into a done state like "Ende" works too; its switching-off
+        states ("-", "off") are not read as the laundry being taken care of.
+        Several minutes of polling delay are fine.
       selector:
         entity:
           filter:
@@ -154,6 +156,9 @@ max_exceeded: silent
 trigger_variables:
   done_entity: !input done_entity
   done_states: !input done_states
+  # One Done action per washer (`this` is not known yet when triggers attach);
+  # older reminders are replaced by the newer one (same tag).
+  action_id: "CUEST_LAUNDRY_DONE_{{ done_entity | replace('.', '_') }}"
 triggers:
   - trigger: template
     id: done
@@ -164,6 +169,8 @@ triggers:
   - trigger: event
     id: tap
     event_type: mobile_app_notification_action
+    event_data:
+      action: "{{ action_id }}"
 variables:
   door_sensor: !input door_sensor
   stop_entity: !input stop_entity
@@ -183,9 +190,12 @@ variables:
   use_cuest: "{{ cuest_sensor != '' and has_value(cuest_sensor) }}"
   slug: "{{ this.entity_id.split('.')[1] }}"
   tag: "cuest-laundry-{{ slug }}"
-  action_prefix: "CUEST_LAUNDRY_DONE_{{ slug }}_"
   done_norm: "{{ done_states | map('string') | map('lower') | map('trim') | map('replace', ' ', '_') | list }}"
   stop_norm: "{{ stop_states | map('string') | map('lower') | map('trim') | map('replace', ' ', '_') | list }}"
+  # A sensor going to one of these is the washer switching off or idling, not
+  # the next wash: never a stop (many washers power off by themselves).
+  idle_norm: ["-", "", "off", "power_off", "none", "initial", "unavailable", "unknown"]
+  done_is_binary: "{{ done_entity.startswith('binary_sensor.') }}"
   quest_title_text: >-
     {% set t = (quest_title or '') | string | trim %}
     {{ (t if t else 'Hang up the laundry')[:120] | trim }}
@@ -195,14 +205,9 @@ variables:
 conditions:
   - condition: template
     value_template: >-
-      {% if trigger.id == 'tap' %}
-        {% set action = trigger.event.data.action | default('', true) | string %}
-        {{ action[:action_prefix | length] == action_prefix
-           and action[action_prefix | length:] is match('[0-9]{4}$') }}
-      {% else %}
-        {{ trigger.from_state is not none
-           and trigger.from_state.state not in ['unavailable', 'unknown'] }}
-      {% endif %}
+      {{ trigger.id == 'tap'
+         or (trigger.from_state is not none
+             and trigger.from_state.state not in ['unavailable', 'unknown']) }}
 actions:
   - if:
       - condition: template
@@ -228,8 +233,8 @@ actions:
   - variables:
       # The finish time is the done sensor's last change, so a replay keeps the key.
       finish: "{{ (states[done_entity].last_changed | as_local).strftime('%Y-%m-%dT%H:%M') }}"
+      finish_ts: "{{ as_timestamp(states[done_entity].last_changed) }}"
       run_key: "laundry:{{ done_entity }}:{{ finish }}"
-      action_id: "{{ action_prefix }}{{ finish[11:13] }}{{ finish[14:16] }}"
   - repeat:
       count: "{{ max_reminders | int }}"
       sequence:
@@ -263,9 +268,9 @@ actions:
                   trigger: template
                   id: machine
                   value_template: >-
-                    {% set s = states(done_entity) %}
-                    {{ s not in ['unavailable', 'unknown']
-                       and (s | lower | trim | replace(' ', '_')) not in done_norm }}
+                    {% set s = states(done_entity) | lower | trim | replace(' ', '_') %}
+                    {{ s not in ['unavailable', 'unknown'] and s not in done_norm
+                       and (done_is_binary or s not in idle_norm) }}
                 - &stop_entity
                   trigger: template
                   id: stop_entity
@@ -298,13 +303,33 @@ actions:
                             tag: "{{ tag }}"
                 - if:
                     - condition: template
-                      value_template: "{{ wait.trigger.id == 'tap' and use_cuest }}"
+                      value_template: >-
+                        {{ use_cuest and wait is defined and wait.trigger is not none
+                           and wait.trigger.id == 'tap' }}
                   then:
                     - action: cuest.complete_quest
                       continue_on_error: true
                       data:
                         dedupe_key: "{{ quest_prefix }}"
                 - stop: The laundry is taken care of.
+        # Cloud washers report the finish minutes late: a door opened (or
+        # opened and closed) or a stop entity set since shortly before the
+        # finish was seen means the laundry is already taken care of.
+        - variables:
+            handled_early: >-
+              {% set since = (finish_ts | float) - 600 %}
+              {% set door = door_sensor != '' and states[door_sensor] is not none
+                 and states(door_sensor) not in ['unavailable', 'unknown']
+                 and (is_state(door_sensor, 'on')
+                      or as_timestamp(states[door_sensor].last_changed) >= since) %}
+              {% set stop = stop_entity != '' and states[stop_entity] is not none
+                 and (states(stop_entity) | lower | trim | replace(' ', '_')) in stop_norm
+                 and as_timestamp(states[stop_entity].last_changed) >= since %}
+              {{ door or stop }}
+        - if:
+            - condition: template
+              value_template: "{{ handled_early }}"
+          then: *handled
         - repeat:
             for_each: "{{ notify_devices }}"
             sequence:

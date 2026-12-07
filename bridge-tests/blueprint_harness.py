@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import logging
 import shutil
 from pathlib import Path
 from typing import Any
@@ -16,8 +17,15 @@ from unittest.mock import patch
 from urllib.parse import quote
 
 from homeassistant.components.calendar import CalendarEntity, CalendarEvent
-from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
-from homeassistant.core import CoreState, HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.const import EVENT_CALL_SERVICE, EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import (
+    CoreState,
+    Event,
+    HomeAssistant,
+    ServiceCall,
+    SupportsResponse,
+    callback,
+)
 from homeassistant.helpers import device_registry as dr
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util, slugify
@@ -366,17 +374,49 @@ async def settle(hass: HomeAssistant, idle_rounds: int = 5) -> None:
     never returns while a run sits in `wait_for_trigger` or `delay`. This
     spins the loop until nothing is ready to run and no executor job is
     pending for a few rounds. Timers fire through `at()`.
+
+    settle() cannot tell "finished" from "stuck waiting": tests must assert
+    outcomes (messages sent, quests added, notifications cleared), never only
+    that settle() returned.
     """
+    ready = getattr(hass.loop, "_ready", None)
+    tracked = [getattr(hass, name, None) for name in ("_tasks", "_background_tasks")]
+    assert ready is not None and None not in tracked, (
+        "settle() reads asyncio's loop._ready and Home Assistant's hass._tasks / "
+        "hass._background_tasks; one of them is gone, so update settle() for this version"
+    )
     idle = 0
     for _ in range(10_000):
         await asyncio.sleep(0)
-        busy = bool(hass.loop._ready) or any(
-            not isinstance(t, asyncio.Task) and not t.done() for t in hass._tasks
+        executor_busy = any(
+            not isinstance(t, asyncio.Task) and not t.done()
+            for tasks in tracked for t in list(tasks)
         )
-        idle = 0 if busy else idle + 1
+        idle = 0 if ready or executor_busy else idle + 1
         if idle >= idle_rounds:
             return
     raise AssertionError("the event loop never settled")
+
+
+def record_service_calls(hass: HomeAssistant) -> list[str]:
+    """Service calls from now on, in the order they are made ("domain.service")."""
+    order: list[str] = []
+
+    @callback
+    def record(event: Event) -> None:
+        order.append(f"{event.data['domain']}.{event.data['service']}")
+
+    hass.bus.async_listen(EVENT_CALL_SERVICE, record)
+    return order
+
+
+def automation_warnings(caplog) -> list[logging.LogRecord]:
+    """Warnings and errors that automations and their scripts logged."""
+    return [
+        r for r in caplog.records
+        if r.name.startswith("homeassistant.components.automation")
+        and r.levelno >= logging.WARNING
+    ]
 
 
 def _texts(node: Any, keys: frozenset[str], out: list[str]) -> None:

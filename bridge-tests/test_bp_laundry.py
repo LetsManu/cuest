@@ -2,12 +2,8 @@
 
 from __future__ import annotations
 
-import logging
-
 import pytest
 
-from homeassistant.const import EVENT_CALL_SERVICE
-from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 
 from blueprint_harness import (
@@ -15,8 +11,10 @@ from blueprint_harness import (
     NOTIFY_ACTION_EVENT,
     add_automation,
     at,
+    automation_warnings,
     mock_cuest,
     mock_phone,
+    record_service_calls,
     set_cuest_state,
     settle,
     tap_action,
@@ -26,6 +24,7 @@ LAUNDRY = "laundry_done_reminder.yaml"
 DONE = "binary_sensor.washer_done"
 DOOR = "binary_sensor.washer_door"
 KEY = "laundry:binary_sensor.washer_done:2026-12-08T10:00"
+ACTION = "CUEST_LAUNDRY_DONE_binary_sensor_washer_done"  # one per washer
 FIRST = "The washer finished. Hanging it up now keeps it fresh."
 REPEAT = "The laundry is still waiting. Even 2 minutes counts."
 QUEST = {
@@ -35,23 +34,6 @@ QUEST = {
     "energy": "low",
     "dedupe_key": KEY,
 }
-
-
-def _record_service_calls(hass) -> list[str]:
-    """Service calls in the order they were made ("domain.service")."""
-    order: list[str] = []
-
-    @callback
-    def record(event) -> None:
-        order.append(f"{event.data['domain']}.{event.data['service']}")
-
-    hass.bus.async_listen(EVENT_CALL_SERVICE, record)
-    return order
-
-
-def _automation_warnings(caplog) -> list:
-    return [r for r in caplog.records
-            if r.name.startswith("homeassistant.components.automation") and r.levelno >= logging.WARNING]
 
 
 def _messages(phone) -> list[str]:
@@ -86,7 +68,7 @@ async def _finish(hass, freezer, when="2026-12-08 10:00", entity=DONE, state="on
 async def test_laundry_reminds_until_door_opens(blueprints, freezer) -> None:
     hass = blueprints
     phone, calls = await _setup(hass, freezer)
-    order = _record_service_calls(hass)
+    order = record_service_calls(hass)
     await _finish(hass, freezer)
     # F1: the reminder goes out before Cuest is called.
     assert order == ["notify.mobile_app_test_phone", "cuest.add_quest"]
@@ -95,7 +77,7 @@ async def test_laundry_reminds_until_door_opens(blueprints, freezer) -> None:
     first = phone[0].data
     assert first["title"] == "Laundry is done"
     assert first["data"]["tag"] == "cuest-laundry-t"
-    assert first["data"]["actions"] == [{"action": "CUEST_LAUNDRY_DONE_t_1000", "title": "Done"}]
+    assert first["data"]["actions"] == [{"action": ACTION, "title": "Done"}]
     await at(hass, freezer, "2026-12-08 10:29")
     assert _messages(phone) == [FIRST]
     await at(hass, freezer, "2026-12-08 10:30")
@@ -134,12 +116,15 @@ async def test_laundry_max_reminders_and_repeat_minutes(blueprints, freezer) -> 
     assert _messages(phone) == [FIRST, REPEAT]
 
 
-@pytest.mark.parametrize("before,after,done_states", [
-    ("-", "Ende", None),
-    ("Running", "Run complete ", ["run complete"]),
-    ("Washing", "FERTIG", None),
+@pytest.mark.parametrize("before,after,done_states,power_off,next_run", [
+    ("-", "Ende", None, "-", "Waschen"),
+    ("Running", "Run complete ", ["run complete"], "Power Off", "Running"),
+    ("Washing", "FERTIG", None, "off", "Washing"),
+    ("Initial", "End", None, "Initial", "Rinsing"),
 ])
-async def test_laundry_state_text_normalised(blueprints, freezer, before, after, done_states) -> None:
+async def test_laundry_state_text_normalised(
+    blueprints, freezer, before, after, done_states, power_off, next_run
+) -> None:
     hass = blueprints
     sensor = "sensor.washer_run_state"
     extra = {"done_states": done_states} if done_states else {}
@@ -147,13 +132,18 @@ async def test_laundry_state_text_normalised(blueprints, freezer, before, after,
     await _finish(hass, freezer, entity=sensor, state=after)
     assert _messages(phone) == [FIRST]
     assert calls["add_quest"][0].data["dedupe_key"] == "laundry:sensor.washer_run_state:2026-12-08T10:00"
-    # The machine starts again: the laundry is out.
-    await at(hass, freezer, "2026-12-08 10:15")
-    hass.states.async_set(sensor, before)
-    await settle(hass)
+    # The washer switches itself off: not a stop, the reminders go on.
+    await _finish(hass, freezer, "2026-12-08 10:08", entity=sensor, state=power_off)
+    await _finish(hass, freezer, "2026-12-08 10:09", entity=sensor, state="unavailable")
+    await _finish(hass, freezer, "2026-12-08 10:10", entity=sensor, state=power_off)
+    assert _clears(phone) == []
+    await at(hass, freezer, "2026-12-08 10:30")
+    assert _messages(phone) == [FIRST, REPEAT]
+    # The next wash starts: the laundry is out.
+    await _finish(hass, freezer, "2026-12-08 10:45", entity=sensor, state=next_run)
     assert len(_clears(phone)) == 1
-    await at(hass, freezer, "2026-12-08 11:00")
-    assert _messages(phone) == [FIRST]
+    await at(hass, freezer, "2026-12-08 11:30")
+    assert _messages(phone) == [FIRST, REPEAT]
 
 
 async def test_laundry_other_states_do_not_trigger(blueprints, freezer) -> None:
@@ -192,6 +182,59 @@ async def test_laundry_restart_replay_is_ignored(blueprints, freezer, before) ->
     assert phone == [] and calls["add_quest"] == []
 
 
+@pytest.mark.parametrize("door_events", [
+    [("10:02", "on")],                    # opened at the beep, finish polled at 10:04
+    [("10:01", "on"), ("10:03", "off")],  # opened and closed before the poll
+])
+async def test_laundry_door_before_the_finish_is_seen(blueprints, freezer, door_events) -> None:
+    """Important 1: the cloud reports the finish minutes late."""
+    hass = blueprints
+    phone, calls = await _setup(hass, freezer)
+    for when, state in door_events:
+        await _finish(hass, freezer, f"2026-12-08 {when}", entity=DOOR, state=state)
+    await _finish(hass, freezer, "2026-12-08 10:04")
+    await at(hass, freezer, "2026-12-08 11:30")
+    assert _messages(phone) == []
+    assert calls["add_quest"] == [] and calls["complete_quest"] == []
+    assert len(_clears(phone)) == 1
+
+
+async def test_laundry_door_long_before_the_finish_does_not_count(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, _ = await _setup(hass, freezer)
+    await _finish(hass, freezer, "2026-12-08 09:40", entity=DOOR, state="off")
+    await _finish(hass, freezer, "2026-12-08 10:04")
+    assert _messages(phone) == [FIRST]
+
+
+@pytest.mark.parametrize("set_at,reminded", [("10:01", False), ("08:00", True)])
+async def test_laundry_stop_entity_before_the_finish_is_seen(
+    blueprints, freezer, set_at, reminded
+) -> None:
+    """A stop state set just before the finish counts; one left from earlier does not."""
+    hass = blueprints
+    hass.states.async_set("input_boolean.laundry_hung_up", "off")
+    phone, _ = await _setup(
+        hass, freezer, start="2026-12-08 07:00",
+        stop_entity="input_boolean.laundry_hung_up", stop_states=["on"],
+    )
+    await _finish(hass, freezer, f"2026-12-08 {set_at}",
+                  entity="input_boolean.laundry_hung_up", state="on")
+    await _finish(hass, freezer, "2026-12-08 10:04")
+    assert _messages(phone) == ([FIRST] if reminded else [])
+
+
+async def test_laundry_door_opened_before_a_night_finish_is_seen(blueprints, freezer) -> None:
+    """The early check also runs after the quiet-hours wait."""
+    hass = blueprints
+    phone, calls = await _setup(hass, freezer, start="2026-12-08 20:00")
+    await _finish(hass, freezer, "2026-12-08 23:27", entity=DOOR, state="on")
+    await _finish(hass, freezer, "2026-12-08 23:28", entity=DOOR, state="off")
+    await _finish(hass, freezer, "2026-12-08 23:30")
+    await at(hass, freezer, "2026-12-09 07:00")
+    assert _messages(phone) == [] and calls["add_quest"] == []
+
+
 async def test_laundry_quiet_hours_waits_until_morning(blueprints, freezer) -> None:
     hass = blueprints
     phone, calls = await _setup(hass, freezer, start="2026-12-08 20:00")
@@ -206,7 +249,7 @@ async def test_laundry_quiet_hours_waits_until_morning(blueprints, freezer) -> N
     assert [c.data["dedupe_key"] for c in calls["add_quest"]] == [
         "laundry:binary_sensor.washer_done:2026-12-08T23:30"
     ]
-    assert phone[0].data["data"]["actions"][0]["action"] == "CUEST_LAUNDRY_DONE_t_2330"
+    assert phone[0].data["data"]["actions"][0]["action"] == ACTION
     await at(hass, freezer, "2026-12-09 07:30")
     assert _messages(phone) == [FIRST, REPEAT]
 
@@ -317,7 +360,7 @@ async def test_laundry_done_button_ends_and_completes(blueprints, freezer) -> No
     await _finish(hass, freezer)
     await at(hass, freezer, "2026-12-08 10:30")
     # The Done button on the repeat reminder works too.
-    assert await tap_action(hass, phone[1]) == "CUEST_LAUNDRY_DONE_t_1000"
+    assert await tap_action(hass, phone[1]) == ACTION
     assert len(_clears(phone)) == 1
     assert [c.data for c in calls["complete_quest"]] == [
         {"dedupe_key": "laundry:binary_sensor.washer_done:*"}
@@ -344,11 +387,29 @@ async def test_laundry_done_button_german(blueprints, freezer) -> None:
     assert len(_clears(phone)) == 1 and len(calls["complete_quest"]) == 1
 
 
+def _traces(hass) -> int:
+    """Runs of automation.t that left a trace (also those stopped by a condition)."""
+    return len(hass.data["trace"].get("automation.t", {}))
+
+
+async def test_laundry_other_buttons_do_not_trigger(blueprints, freezer) -> None:
+    hass = blueprints
+    await _setup(hass, freezer)
+    for action in (ACTION + "_2", "CUEST_LAUNDRY_DONE_binary_sensor_dryer_done", "OTHER"):
+        hass.bus.async_fire(NOTIFY_ACTION_EVENT, {"action": action})
+    hass.bus.async_fire(NOTIFY_ACTION_EVENT, {})
+    await settle(hass)
+    assert _traces(hass) == 0
+    hass.bus.async_fire(NOTIFY_ACTION_EVENT, {"action": ACTION})
+    await settle(hass)
+    assert _traces(hass) == 1
+
+
 async def test_laundry_other_buttons_are_ignored(blueprints, freezer) -> None:
     hass = blueprints
     phone, calls = await _setup(hass, freezer)
     await _finish(hass, freezer)
-    for action in ("CUEST_LAUNDRY_DONE_t_0900", "CUEST_LAUNDRY_DONE_t_2_1000", "OTHER"):
+    for action in (ACTION + "_1000", ACTION + "_2", "OTHER"):
         hass.bus.async_fire(NOTIFY_ACTION_EVENT, {"action": action})
     await settle(hass)
     assert _clears(phone) == [] and calls["complete_quest"] == []
@@ -371,8 +432,8 @@ async def test_laundry_late_done_tap_after_reminders(blueprints, freezer) -> Non
     ]
     # Other buttons are not ours: another automation's (also one named "t 2"),
     # or anything else.
-    for action in ("CUEST_LAUNDRY_DONE_dryer_1000", "CUEST_LAUNDRY_DONE_t_2_1000",
-                   "CUEST_LAUNDRY_DONE_t_", "OTHER"):
+    for action in ("CUEST_LAUNDRY_DONE_binary_sensor_dryer_done",
+                   ACTION + "_2", "OTHER"):
         hass.bus.async_fire(NOTIFY_ACTION_EVENT, {"action": action})
     hass.bus.async_fire(NOTIFY_ACTION_EVENT, {})
     await settle(hass)
@@ -442,7 +503,7 @@ async def test_laundry_quest_already_there_is_fine(blueprints, freezer, caplog) 
     await at(hass, freezer, "2026-12-08 10:30")
     assert _messages(phone) == [FIRST, REPEAT]
     assert len(calls["add_quest"]) == 1
-    assert not _automation_warnings(caplog)
+    assert not automation_warnings(caplog)
 
 
 async def test_laundry_without_phones(blueprints, freezer) -> None:
@@ -461,4 +522,6 @@ async def test_laundry_next_wash_starts_a_new_run(blueprints, freezer) -> None:
     assert [c.data["dedupe_key"] for c in calls["add_quest"]] == [
         KEY, "laundry:binary_sensor.washer_done:2026-12-08T12:05",
     ]
-    assert phone[-1].data["data"]["actions"][0]["action"] == "CUEST_LAUNDRY_DONE_t_1205"
+    # One Done action per automation; the tag replaces the older reminder.
+    assert phone[-1].data["data"]["actions"][0]["action"] == ACTION
+    assert phone[-1].data["data"]["tag"] == phone[0].data["data"]["tag"]

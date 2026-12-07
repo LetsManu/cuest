@@ -93,7 +93,8 @@ week-long event that started earlier is not read as a pickup.
 **Without Cuest:** the evening reminder goes to your phones. With **Morning
 reminder** on, a second one ("Biotonne today. If they're out already, all
 done.") follows on pickup day. On days without a pickup nothing is sent. A
-reminder that falls in quiet hours is skipped.
+reminder that falls in quiet hours is skipped. With Cuest, the evening quest is
+still added then; only the message is left out.
 
 **With Cuest:** the evening reminder also adds the quest "Carry out Biotonne
 and Papiertonne" (5 minutes, 15 XP). Its key is
@@ -150,17 +151,29 @@ reminders** times in all.
 
 **The done sensor.** Pick the sensor that says the wash is complete:
 
-- a binary sensor that turns on at the end of a wash. Washers in the LG ThinQ
-  integration (smartthinq_sensors), for example, have a "run completed" binary
-  sensor. The done state is `on`, which is in the default list.
-- or a sensor whose state turns into a word like "Ende" or "Finished". Add
-  your washer's word to **Done states** if it is not in the list (`on`, `end`,
-  `finished`, `complete`, `ende`, `fertig`). Upper and lower case do not
-  matter, and spaces count as `_`.
+- **Recommended:** a binary sensor that turns on at the end of a wash.
+  Washers in the LG ThinQ integration (smartthinq_sensors), for example, have
+  a "run completed" binary sensor. It stays on when the washer switches itself
+  off and only turns off when the next wash starts, so it says exactly what
+  the reminders need. The done state is `on`, which is in the default list.
+- Or a sensor whose state turns into a word like "Ende" or "Finished", such as
+  a run state sensor. Add your washer's word to **Done states** if it is not
+  in the list (`on`, `end`, `finished`, `complete`, `ende`, `fertig`). Upper
+  and lower case do not matter, and spaces count as `_`. Such sensors often
+  change to `-` or `off` when the washer switches itself off a few minutes
+  after the wash. The blueprint does not read that as "the laundry is out":
+  only a new wash (a state like "Waschen") ends the reminders.
 
-Cloud washers often update only every few minutes; the reminders simply start
-a little later. After a Home Assistant restart, the sensor coming back as done
-does not start a new round of reminders.
+Cloud washers often update only every few minutes, so the reminders start a
+little later. If the door was opened (or opened and closed again) shortly
+before Home Assistant saw the finish, the laundry counts as taken care of and
+no reminder is sent.
+
+**After a restart:** the done sensor coming back as done does not start a new
+round of reminders. The other side of this: a finish that Home Assistant first
+sees right after the sensor was unavailable is not reminded either, and a
+restart while reminders are running ends that round (the Done button on a
+reminder already on your phone still works).
 
 **What ends the reminders:**
 
@@ -178,10 +191,16 @@ Do not use the washer's power as the stop signal. Many washers switch off on
 their own after a wash (LG washers do, and then stop sending updates), so the
 reminders would end before anyone touched the laundry.
 
+After **Max reminders**, the last reminder stays on your phone until you tap
+Done or the next wash's reminder replaces it. Opening the door or finishing
+the quest after that point does not remove it.
+
 **Quiet hours:** a reminder that falls in quiet hours waits until they end. A
 wash that finishes at 23:30 gets its first reminder at 07:00. If the laundry
 is taken care of during the night (door, Done on an earlier reminder, the
-quest), no reminder comes in the morning.
+quest), no reminder comes in the morning. With Cuest, the quest comes with the
+first reminder, so after a night finish it appears at 07:00; if the laundry
+was handled during the night, no quest is added.
 
 **Without Cuest:** only the reminders. Done clears them from your phones.
 

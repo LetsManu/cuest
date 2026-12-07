@@ -40,7 +40,8 @@ blueprint:
     include_temperatures:
       name: Odd temperatures
       description: >
-        Also list temperature sensors that read below -50 °C or above 100 °C.
+        Also list temperature sensors (in °C or °F) that read below -50 °C or
+        above 100 °C.
         A device whose battery is already listed is not listed twice.
       default: true
       selector:
@@ -61,6 +62,18 @@ blueprint:
       selector:
         text:
           multiple: true
+    max_items:
+      name: Most things per day
+      description: >
+        The message names at most this many, and at most this many quests are
+        added, the most important first. The rest come back on a later day.
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 30
+          step: 1
+          mode: box
     notify_devices:
       name: Phones (optional)
       description: Phones with the Home Assistant Companion app that get the message.
@@ -110,7 +123,8 @@ blueprint:
           name: Message
           description: >
             Text when there are several things. {n} = how many, {items} = the
-            quest titles, joined with "; ".
+            quest titles, joined with "; ". If you translate this, translate
+            "Message for one thing" and "More things" too.
           default: "{n} small things for your devices: {items}."
           selector:
             text:
@@ -118,6 +132,14 @@ blueprint:
           name: Message for one thing
           description: Text when there is one thing. {items} = its quest title.
           default: "1 small thing for your devices: {items}."
+          selector:
+            text:
+        more_items:
+          name: More things
+          description: >
+            Added after the names when there are more things than "Most things
+            per day". {more} = how many more.
+          default: "and {more} more"
           selector:
             text:
         battery_critical_title:
@@ -153,6 +175,7 @@ variables:
   battery_threshold: !input battery_threshold
   include_problems: !input include_problems
   include_temperatures: !input include_temperatures
+  max_items: !input max_items
   exclude: !input exclude
   exclude_text: !input exclude_text
   notify_devices: !input notify_devices
@@ -174,6 +197,7 @@ variables:
   title: !input title
   message: !input message
   message_one: !input message_one
+  more_items: !input more_items
   battery_critical_title: !input battery_critical_title
   battery_low_title: !input battery_low_title
   problem_title: !input problem_title
@@ -195,9 +219,7 @@ actions:
            | reject('eq', '') | list %}
         {% set ns = namespace(found=[], battery_devices=[]) %}
         {% for s in states.sensor | list + states.binary_sensor | list
-           if s.state not in ['unavailable', 'unknown', '']
-           and s.entity_id not in exclude
-           and words | select('in', s.entity_id | lower) | list | count == 0 %}
+           if s.state not in ['unavailable', 'unknown', ''] %}
           {% set cls = s.attributes.get('device_class') %}
           {% set kind = '' %}
           {% if cls == 'battery' and s.domain == 'sensor' %}
@@ -210,18 +232,24 @@ actions:
           {% elif cls == 'problem' %}
             {% if include_problems and s.state == 'on' %}{% set kind = 'problem' %}{% endif %}
           {% elif cls == 'temperature' and s.domain == 'sensor' %}
-            {% if include_temperatures and is_number(s.state) %}
+            {% set unit = s.attributes.get('unit_of_measurement') %}
+            {% if include_temperatures and unit in ['°C', '°F'] and is_number(s.state) %}
               {% set c = s.state | float %}
-              {% if s.attributes.get('unit_of_measurement') == '°F' %}{% set c = (c - 32) * 5 / 9 %}{% endif %}
+              {% if unit == '°F' %}{% set c = (c - 32) * 5 / 9 %}{% endif %}
               {% if c < -50 or c > 100 %}{% set kind = 'temperature' %}{% endif %}
             {% endif %}
           {% endif %}
           {% if kind != '' %}
             {% set dev = device_id(s.entity_id) or '' %}
-            {% set ns.found = ns.found + [{'kind': kind, 'entity': s.entity_id, 'dev': dev,
-                                           'label': s.name | string}] %}
+            {# Noted before the leave-out lists, so leaving out a thermostat's
+               battery does not bring back its -327.68 reading. #}
             {% if kind.startswith('battery') and dev != '' %}
               {% set ns.battery_devices = ns.battery_devices + [dev] %}
+            {% endif %}
+            {% if s.entity_id not in exclude
+               and words | select('in', s.entity_id | lower) | list | count == 0 %}
+              {% set ns.found = ns.found + [{'kind': kind, 'entity': s.entity_id, 'dev': dev,
+                                             'label': s.name | string}] %}
             {% endif %}
           {% endif %}
         {% endfor %}
@@ -257,6 +285,10 @@ actions:
               'title': i.title, 'minutes': i.minutes, 'xp': i.xp}] %}
         {% endfor %}
         {{ done.items }}
+      # The first max_items, so the most important kinds come first; the
+      # rest come back on a later day.
+      shown: "{{ items[:max_items | int] }}"
+      more: "{{ items | count - shown | count }}"
   - condition: template
     value_template: "{{ items | count > 0 }}"
   # F12: the message goes out with and without Cuest; the quests are extra.
@@ -273,8 +305,14 @@ actions:
                 title: "{{ title }}"
                 message: >-
                   {% set text = message_one if items | count == 1 else message %}
+                  {% set list = shown | map(attribute='title') | join('; ') %}
+                  {% if more > 0 %}
+                    {% set tail = (more_items or '') | string | trim %}
+                    {% if tail == '' %}{% set tail = 'and {more} more' %}{% endif %}
+                    {% set list = list ~ ' ' ~ tail | replace('{more}', more | string) %}
+                  {% endif %}
                   {{ (text or '') | string | replace('{n}', items | count | string)
-                     | replace('{items}', items | map(attribute='title') | join('; ')) }}
+                     | replace('{items}', list) }}
                 data:
                   tag: "{{ tag }}"
   - if:
@@ -282,7 +320,7 @@ actions:
         value_template: "{{ use_cuest }}"
     then:
       - repeat:
-          for_each: "{{ items }}"
+          for_each: "{{ shown }}"
           sequence:
             - action: cuest.add_quest
               continue_on_error: true
@@ -291,4 +329,8 @@ actions:
                 minutes: "{{ repeat.item.minutes }}"
                 xp: "{{ repeat.item.xp }}"
                 energy: low
-                dedupe_key: "care:{{ repeat.item.kind }}:{{ repeat.item.entity }}:{{ week }}"
+                # At most 200 characters: a very long entity id is cut.
+                dedupe_key: >-
+                  {% set head = 'care:' ~ repeat.item.kind ~ ':' %}
+                  {% set tail = ':' ~ week %}
+                  {{ head ~ repeat.item.entity[:200 - (head | length) - (tail | length)] ~ tail }}

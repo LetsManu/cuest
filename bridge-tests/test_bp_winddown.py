@@ -22,6 +22,7 @@ from blueprint_harness import (
     mock_phone,
     record_service_calls,
     set_cuest_state,
+    strict_add_quest,
 )
 
 WIND = "evening_wind_down.yaml"
@@ -276,3 +277,45 @@ async def test_wind_down_old_phone_is_skipped(blueprints, freezer, caplog) -> No
     await at(hass, freezer, "2026-12-08 21:30")
     assert _messages(phone) == [MESSAGE] and len(calls["add_quest"]) == 1
     assert not automation_warnings(caplog)
+
+
+async def test_wind_down_skips_deconz_groups(blueprints, freezer) -> None:
+    """I1: a deCONZ group is one light to Home Assistant; dimming it would wake its dark lights."""
+    hass = blueprints
+    _, _, on, _ = await _setup(hass, freezer, light_states={
+        KITCHEN: "on", "light.deconz_wohnzimmer": ("on", {"is_deconz_group": True}),
+    }, lights=[KITCHEN, "light.deconz_wohnzimmer"])
+    await at(hass, freezer, "2026-12-08 21:30")
+    assert _calls(on) == [{"entity_id": [KITCHEN], **DIM}]
+
+
+async def test_wind_down_after_midnight_uses_the_local_date(blueprints, freezer) -> None:
+    """00:30 in Vienna is still the previous day in UTC: the key and expiry follow local time."""
+    hass = blueprints
+    _, calls, on, _ = await _setup(hass, freezer, time="00:30:00")
+    await at(hass, freezer, "2026-12-09 00:30")
+    assert len(on) == 1
+    assert [c.data for c in calls["add_quest"]] == [_tidy("2026-12-09", "2026-12-10 00:00")]
+
+
+async def test_wind_down_scene_and_phone_that_fail(blueprints, freezer, caplog) -> None:
+    hass = blueprints
+    _, calls, on, _ = await _setup(hass, freezer, scene="scene.abendlicht")
+
+    async def fail(call):
+        raise HomeAssistantError(f"{call.domain} unreachable")
+
+    hass.services.async_register("scene", "turn_on", fail)
+    hass.services.async_register("notify", "mobile_app_test_phone", fail)
+    await at(hass, freezer, "2026-12-08 21:30")
+    assert len(on) == 1 and len(calls["add_quest"]) == 1
+    assert "scene unreachable" in caplog.text and "notify unreachable" in caplog.text
+
+
+async def test_wind_down_blueprint_clamps_the_title_itself(blueprints, freezer) -> None:
+    """F1: an older bridge without the clamp still gets a title of at most 120 characters."""
+    hass = blueprints
+    await _setup(hass, freezer, quest_title="  " + "x" * 200)
+    calls = strict_add_quest(hass)
+    await at(hass, freezer, "2026-12-08 21:30")
+    assert [c.data["title"] for c in calls] == ["x" * 120]

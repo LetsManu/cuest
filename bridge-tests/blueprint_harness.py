@@ -16,6 +16,7 @@ from typing import Any
 from unittest.mock import patch
 from urllib.parse import quote
 
+import voluptuous as vol
 from homeassistant.components.calendar import CalendarEntity, CalendarEvent
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_CALL_SERVICE, EVENT_HOMEASSISTANT_STARTED
@@ -227,6 +228,7 @@ EXAMPLES: dict[str, dict[str, dict]] = {
         "full": {
             "time": "10:00:00",
             "battery_threshold": 20,
+            "max_items": 10,
             "include_problems": True,
             "include_temperatures": True,
             "exclude": ["sensor.iphone_battery_level"],
@@ -238,6 +240,7 @@ EXAMPLES: dict[str, dict[str, dict]] = {
             "title": "Geräte-Pflege",
             "message": "{n} Kleinigkeiten für deine Geräte: {items}.",
             "message_one": "Eine Kleinigkeit für deine Geräte: {items}.",
+            "more_items": "und {more} weitere",
             "battery_critical_title": "Batterie von {name} tauschen",
             "battery_low_title": "{name}: Batterie laden oder tauschen",
             "problem_title": "{name} prüfen",
@@ -484,6 +487,27 @@ def mock_cuest(
             ),
         )
     return calls
+
+
+def strict_add_quest(hass: HomeAssistant) -> list[ServiceCall]:
+    """Replace cuest.add_quest by a stand-in that does not clamp (an older bridge).
+
+    It refuses a title that is blank, longer than 120 characters or not
+    trimmed, and a dedupe_key longer than 200, so a test sees the blueprint's
+    own clamping. Call after mock_cuest(); returns the recorded calls.
+    """
+    if hass.services.has_service("cuest", "add_quest"):
+        hass.services.async_remove("cuest", "add_quest")
+    return async_mock_service(hass, "cuest", "add_quest", schema=vol.Schema(
+        {
+            vol.Required("title"): vol.All(
+                str, vol.Length(min=1, max=120),
+                lambda t: t if t == t.strip() else vol.Invalid("untrimmed"),
+            ),
+            vol.Optional("dedupe_key"): vol.All(str, vol.Length(min=1, max=200)),
+        },
+        extra=vol.ALLOW_EXTRA,
+    ))
 
 
 def set_cuest_state(hass: HomeAssistant, state: str | None = None, **attributes: Any) -> None:

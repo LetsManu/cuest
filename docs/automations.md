@@ -628,10 +628,17 @@ Import URL:
 At **Time** (21:30) on the chosen **Days**, the **Lights** that are on fade
 to **Brightness** (40 %) and a warm **Colour temperature** (2700 K) over
 **Fade time** (5 minutes). Lights that are off stay off, so a dark bedroom
-is not switched on. Light groups made in Home Assistant are opened up, so
-only their members that are on change. A light that is already at the
-target brightness or dimmer keeps its brightness and only gets the warm
-colour. Lights that cannot change colour just dim.
+is not switched on. A light that is already at the target brightness or
+dimmer keeps its brightness and only gets the warm colour. Lights that
+cannot change colour just dim.
+
+**Which lights to pick.** Pick single lights, or light groups made in Home
+Assistant (Settings → Devices & services → Helpers → Group). Those groups
+are opened up, so only their lights that are on change. Hue rooms are
+opened up too. Zigbee groups from ZHA, Zigbee2MQTT or deCONZ are different:
+Home Assistant sees each of them as one light, and dimming it would switch
+on every light in the group, the dark ones too. So pick the lights of such
+a group one by one. deCONZ groups are recognised and left alone.
 
 If you pick a **Scene**, it is turned on after the lights are dimmed. If
 you pick **People**, it only runs when at least one of them is home. Your
@@ -656,7 +663,7 @@ automations (for example one per floor) share that one quest. Switch
 | Time | When the evening begins. | 21:30 |
 | Days | Days on which it runs. | every day |
 | People (optional) | Runs only if one of them is home. | everyone counts |
-| Lights | Lights or light groups to dim; only those that are on change. | required |
+| Lights | Single lights or Home Assistant light groups to dim; only those that are on change. | required |
 | Brightness | Brightness to dim to. | 40 % |
 | Colour temperature | Warm white for the evening. | 2700 K |
 | Fade time | How long the lights take, in seconds. | 300 |
@@ -761,8 +768,9 @@ binary sensor in the house and collects the devices that need a hand:
   class *problem* that is on, or a sensor whose device class is *problem*
   and whose state is `on` (some integrations, for example TP-Link powerline
   adapters, report it that way): "Check Waschmaschine".
-- **Odd temperature:** a temperature sensor that reads below -50 °C or
-  above 100 °C (°F is converted): "Check the Attic sensor".
+- **Odd temperature:** a temperature sensor in °C or °F that reads below
+  -50 °C or above 100 °C (°F is converted): "Check the Attic sensor".
+  Sensors in other units (kelvin, or none) are not checked.
 - **Low battery:** a battery sensor at or below **Battery threshold**
   (20 %), or a low-battery binary sensor that is on: "Charge or change the
   Lamp battery".
@@ -772,21 +780,35 @@ small things for your devices: Change the Thermostat Büro battery; Check
 Waschmaschine." If all is well, nothing is sent. The message is skipped in
 quiet hours; with Cuest, the quests are still added.
 
+**At most 10 a day.** The message names at most **Most things per day**
+(10), the most important first, and adds "and 5 more" for the rest. With
+Cuest, only those get a quest. The rest come back on a later day, once the
+first ones are done. On a first run in a big house, a low **Battery
+threshold** (for example 10 %) keeps the list short.
+
 The name is the device's name (the name you gave it, if any). Without a
 device, it is the sensor's name without "Battery" or "Temperature" at the
 end. One device with several problem sensors is listed once. Sensors that
 are `unavailable` or `unknown` are skipped, so you never read "unknown" in
 the message.
 
+**Give your devices their own names.** Devices with the same name are
+listed once. Three thermostats that are all still called by their model
+(for example `TS0601`) show up as one item, so rename them in Home
+Assistant ("Thermostat Büro", "Thermostat Bad") and each one is listed.
+
 **Thermostats with a flat battery.** Many radiator thermostats report 0 %
 and a temperature of -327.68 °C at the same time. That is one thing to do,
 so the temperature is not listed when the same device already has a battery
-on the list.
+on the list. That also holds when you leave the battery sensor out: its
+-327.68 °C reading stays out too.
 
 **Leave things out.** Laptops and phones report their batteries too, and
-they charge on their own schedule. Put words of their entity IDs in **Leave
-out by name**, for example `macbook` or `iphone` (upper or lower case does
-not matter), or pick single entities in **Leave out**.
+they charge on their own schedule. Some temperature sensors are hot by
+design: 3D-printer nozzles and beds, ovens, saunas, grill and meat probes
+read above 100 °C when in use. Put words of their entity IDs in **Leave out
+by name**, for example `macbook`, `iphone`, `nozzle` or `sauna` (upper or
+lower case does not matter), or pick single entities in **Leave out**.
 
 **Light on the house.** The look over all sensors happens once a day inside
 the automation's run, not in a trigger, so it does not keep a Raspberry Pi
@@ -797,7 +819,8 @@ busy.
 **With Cuest:** the message goes out as well, and each thing becomes a
 quest with the key `care:<kind>:<entity>:<week>`, for example
 `care:battery_critical:sensor.thermostat_buero_battery:2026-W50`, so the
-same thing makes at most one quest a week. Kinds, minutes and XP:
+same thing makes at most one quest a week (a very long entity ID is cut
+short in the key). Kinds, minutes and XP:
 
 | Kind | Quest | Minutes | XP |
 |---|---|---|---|
@@ -814,6 +837,7 @@ quest.
 |---|---|---|
 | Time | When the daily look happens. | 10:00 |
 | Battery threshold | At or below this a battery counts. | 20 % |
+| Most things per day | At most this many in the message and as quests. | 10 |
 | Problem sensors | Also list devices that report a problem. | on |
 | Odd temperatures | Also list impossible temperatures. | on |
 | Leave out (optional) | Entities that are never listed. | none |
@@ -821,7 +845,7 @@ quest.
 | Phones (optional) | Phones that get the message. | none |
 | Quiet hours start / end | No message in between. | 22:00 / 07:00 |
 | Cuest open quests sensor (optional) | Turns on the Cuest quests. | empty |
-| Wording | Title, messages and quest titles. `{n}` is how many, `{items}` the quest titles, `{name}` the device's name. | English texts |
+| Wording | Title, messages, "and {more} more" and quest titles. `{n}` is how many, `{items}` the quest titles, `{name}` the device's name. Translate both messages and "More things". | English texts |
 
 Example inputs in German (Wording section):
 
@@ -832,6 +856,7 @@ exclude_text: [macbook, iphone]
 title: Geräte-Pflege
 message: "{n} Kleinigkeiten für deine Geräte: {items}."
 message_one: "Eine Kleinigkeit für deine Geräte: {items}."
+more_items: "und {more} weitere"
 battery_critical_title: "Batterie von {name} tauschen"
 battery_low_title: "{name}: Batterie laden oder tauschen"
 problem_title: "{name} prüfen"

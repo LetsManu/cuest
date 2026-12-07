@@ -17,6 +17,7 @@ from blueprint_harness import (
     mock_phone,
     record_service_calls,
     set_cuest_state,
+    strict_add_quest,
 )
 
 CARE = "device_care_digest.yaml"
@@ -381,3 +382,117 @@ async def test_care_exclude_text_ignores_case(blueprints, freezer, text) -> None
     _, calls = await _setup(hass, freezer, exclude_text=text)
     await at(hass, freezer, "2026-12-08 10:00")
     assert all("MacBook" not in c.data["title"] for c in calls["add_quest"])
+
+
+async def test_care_caps_items(blueprints, freezer) -> None:
+    """m2: at most max_items names and quests, the most important kinds first."""
+    hass = blueprints
+    phone, calls = await _setup(hass, freezer, house=False)
+    h = House(hass)
+    h.entity("sensor.a_battery", "2", PCT, name="A Battery")
+    h.entity("sensor.b_battery", "3", PCT, name="B Battery")
+    h.entity("binary_sensor.c_problem", "on", PROBLEM, name="C")
+    low = "defghijklmno"
+    for letter in low:
+        h.entity(f"sensor.{letter}_battery", "10", PCT, name=f"{letter.upper()} Battery")
+    await at(hass, freezer, "2026-12-08 10:00")
+    titles = ["Change the A battery", "Change the B battery", "Check C"] + [
+        f"Charge or change the {letter.upper()} battery" for letter in low[:7]
+    ]
+    assert _sent(phone) == [(
+        "Device care", "15 small things for your devices: " + "; ".join(titles) + " and 5 more.",
+    )]
+    assert [c.data["title"] for c in calls["add_quest"]] == titles
+
+
+async def test_care_max_items_input_and_wording(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, calls = await _setup(hass, freezer, max_items=2, more_items="und {more} weitere")
+    await at(hass, freezer, "2026-12-08 10:00")
+    assert _sent(phone) == [(
+        "Device care",
+        f"5 small things for your devices: {CRITICAL}; {CHECK_PLC} und 3 weitere.",
+    )]
+    assert [c.data["title"] for c in calls["add_quest"]] == [CRITICAL, CHECK_PLC]
+
+
+async def test_care_more_items_blank_falls_back(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, _ = await _setup(hass, freezer, max_items=4, more_items="  ")
+    await at(hass, freezer, "2026-12-08 10:00")
+    assert phone[0].data["message"].endswith(f"{CHECK_ATTIC} and 1 more.")
+
+
+async def test_care_temperature_units(blueprints, freezer) -> None:
+    """m1: only °C and °F readings are temperatures (a kelvin or unit-less sensor is not)."""
+    hass = blueprints
+    _, calls = await _setup(hass, freezer, house=False)
+    h = House(hass)
+    h.entity("sensor.room_kelvin", "293", {"device_class": "temperature",
+                                           "unit_of_measurement": "K"}, name="Room Temperature")
+    h.entity("sensor.raw_temperature", "250", {"device_class": "temperature"}, name="Raw Temperature")
+    h.entity("sensor.nozzle_temperature", "215", CELSIUS, name="Nozzle Temperature")
+    await at(hass, freezer, "2026-12-08 10:00")
+    assert [c.data["title"] for c in calls["add_quest"]] == ["Check the Nozzle sensor"]
+
+
+async def test_care_left_out_battery_keeps_the_odd_temperature_away(blueprints, freezer) -> None:
+    """m7: leaving out a thermostat's flat battery does not bring back its -327.68 reading."""
+    hass = blueprints
+    _, calls = await _setup(hass, freezer, exclude=[THERMO_BATTERY])
+    await at(hass, freezer, "2026-12-08 10:00")
+    titles = [c.data["title"] for c in calls["add_quest"]]
+    assert titles == [CHECK_PLC, CHECK_WASHER, CHECK_ATTIC, LAMP_LOW]
+
+
+async def test_care_week_key_at_new_year(blueprints, freezer) -> None:
+    hass = blueprints
+    _, calls = await _setup(hass, freezer)
+    await at(hass, freezer, "2027-01-01 10:00")
+    assert calls["add_quest"][0].data["dedupe_key"] == (
+        f"care:battery_critical:{THERMO_BATTERY}:2026-W53"
+    )
+
+
+async def test_care_long_entity_id_key_fits(blueprints, freezer, caplog) -> None:
+    """m6: the key stays within 200 characters; the next items still run."""
+    hass = blueprints
+    await _setup(hass, freezer, house=False)
+    calls = strict_add_quest(hass)
+    long_id = "sensor." + "a" * 230 + "_battery"
+    h = House(hass)
+    h.entity(long_id, "3", PCT, name="Long Battery")
+    h.entity(LAMP, "14", PCT, name="Lamp Battery")
+    await at(hass, freezer, "2026-12-08 10:00")
+    keys = [c.data["dedupe_key"] for c in calls]
+    assert len(keys) == 2 and len(keys[0]) == 200
+    assert keys[0] == f"care:battery_critical:{long_id}"[:191] + f":{WEEK}"
+    assert keys[1] == f"care:battery_low:{LAMP}:{WEEK}"
+    assert not automation_warnings(caplog)
+
+
+async def test_care_blueprint_clamps_titles_itself(blueprints, freezer) -> None:
+    """F1: an older bridge without the clamp still gets titles of at most 120 characters."""
+    hass = blueprints
+    await _setup(hass, freezer, house=False, battery_low_title="{name} " + "x" * 200,
+                 problem_title="  ")
+    calls = strict_add_quest(hass)
+    h = House(hass)
+    h.device("Waschmaschine")
+    h.entity(WASHER, "on", PROBLEM, "Waschmaschine", "Waschmaschine Error state")
+    h.entity(LAMP, "14", PCT, name="Lamp Battery")
+    await at(hass, freezer, "2026-12-08 10:00")
+    assert [c.data["title"] for c in calls] == [CHECK_WASHER, ("Lamp " + "x" * 200)[:120]]
+
+
+async def test_care_phone_that_fails_does_not_stop_the_quests(blueprints, freezer, caplog) -> None:
+    hass = blueprints
+    _, calls = await _setup(hass, freezer)
+
+    async def fail(call):
+        raise HomeAssistantError("phone unreachable")
+
+    hass.services.async_register("notify", "mobile_app_test_phone", fail)
+    await at(hass, freezer, "2026-12-08 10:00")
+    assert len(calls["add_quest"]) == 5
+    assert "phone unreachable" in caplog.text

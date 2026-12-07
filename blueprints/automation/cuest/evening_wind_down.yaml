@@ -53,8 +53,11 @@ blueprint:
     lights:
       name: Lights
       description: >
-        Lights to dim. Only lights that are on change; light groups are
-        opened up, so their members that are off stay off.
+        Lights to dim. Only lights that are on change. Pick single lights or
+        light groups made in Home Assistant (and Hue rooms): those are opened
+        up, so their lights that are off stay off. Zigbee groups from ZHA or
+        Zigbee2MQTT act as one light and would turn all their lights on, so
+        pick their lights one by one instead (deCONZ groups are skipped).
       selector:
         entity:
           filter:
@@ -199,17 +202,24 @@ variables:
        or (quiet_start > quiet_end and (n >= quiet_start or n < quiet_end)) }}
   tag: "cuest-winddown-{{ this.entity_id.split('.')[1] }}"
   # Lights that are on (groups opened up). Those brighter than the target
-  # are dimmed; those at or below it only get the warm colour.
+  # are dimmed; those at or below it only get the warm colour. A deCONZ
+  # group is one light to Home Assistant: dimming it would switch its dark
+  # lights on, so it is skipped.
   to_dim: >-
     {% set ns = namespace(ids=[]) %}
-    {% for s in expand(lights) if s.state == 'on' and (not is_number(s.attributes.get('brightness'))
+    {% for s in expand(lights) if s.state == 'on' and s.attributes.get('is_deconz_group') is not true
+       and (not is_number(s.attributes.get('brightness'))
        or (s.attributes.get('brightness') | float) > (brightness_pct | float) * 255 / 100) %}
       {% set ns.ids = ns.ids + [s.entity_id] %}
     {% endfor %}
     {{ ns.ids }}
   to_warm: >-
-    {{ expand(lights) | selectattr('state', 'eq', 'on') | map(attribute='entity_id')
-       | reject('in', to_dim) | list }}
+    {% set ns = namespace(ids=[]) %}
+    {% for s in expand(lights) if s.state == 'on' and s.attributes.get('is_deconz_group') is not true
+       and s.entity_id not in to_dim %}
+      {% set ns.ids = ns.ids + [s.entity_id] %}
+    {% endfor %}
+    {{ ns.ids }}
   tidy_title: >-
     {% set t = (quest_title or '') | string | trim %}
     {% if t == '' %}{% set t = 'Quick evening tidy: 5 things back' %}{% endif %}

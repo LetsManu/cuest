@@ -12,7 +12,7 @@
 
 **Builds on:** `main` at de93e1b (plans 1–5). Branch `feat/house-automations`.
 
-**Out of scope (decided):** assigning a quest to one player (spec v1: shared quests, first claim, so `cuest.add_quest` has no player field and blueprints credit auto-completions via an optional `credit_person`); actionable notification buttons inside blueprints (a tap opens `/cuest` instead); TTS announcements; a sensor-based waste source (Abfall OÖ has no dates for the owner's address, so calendars only); deleting quests over the API (stale quests expire instead); the server image, NAS/Portainer compose and deploy docs (done separately on branch `feat/nas-deploy`).
+**Out of scope (decided):** assigning a quest to one player (spec v1: shared quests, first claim, so `cuest.add_quest` has no player field and blueprints credit auto-completions via an optional `credit_person`); actionable notification buttons beyond the laundry *Done* button (added later at the owner's request; other taps open `/cuest`); TTS announcements; a sensor-based waste source (Abfall OÖ has no dates for the owner's address, so calendars only); deleting quests over the API (stale quests expire instead); the server image, NAS/Portainer compose and deploy docs (done separately, merged in PR #10 and #11).
 
 ## Global Constraints
 

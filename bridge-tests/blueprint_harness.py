@@ -1,0 +1,341 @@
+"""Shared helpers for the Cuest blueprint tests.
+
+Blueprints are loaded through Home Assistant's own blueprint schema and
+automation config validation, then run as real automations against mocked
+services (phones, Cuest, calendars).
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import shutil
+import tempfile
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+from urllib.parse import quote
+
+from homeassistant.components.calendar import CalendarEntity, CalendarEvent
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import CoreState, HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.helpers import device_registry as dr
+from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util, slugify
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    MockModule,
+    MockPlatform,
+    async_fire_time_changed,
+    async_mock_service,
+    mock_integration,
+    mock_platform,
+)
+
+BLUEPRINT_DIR = Path(__file__).parents[1] / "blueprints" / "automation" / "cuest"
+DOCS = Path(__file__).parents[1] / "docs" / "automations.md"
+SOURCE_URL = "https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/{}"
+MIN_VERSION = "2024.10.0"
+TZ = "Europe/Vienna"
+CUEST_SENSOR = "sensor.cuest_open_quests"
+NOTIFY_ACTION_EVENT = "mobile_app_notification_action"
+
+# Per blueprint file: inputs for the validation test. "minimal" holds the
+# required inputs only, "full" every input. Each blueprint task adds its entry.
+EXAMPLES: dict[str, dict[str, dict]] = {
+    "nfc_complete_quest.yaml": {
+        "minimal": {"tag": "dishwasher-tag"},
+        "full": {
+            "tag": "dishwasher-tag",
+            "quest_title": "Empty the dishwasher",
+            "quest_key": "waste:*",
+            "credit_person": "person.you",
+        },
+    },
+    "button_complete_quest.yaml": {
+        "minimal": {"button": "input_button.bins_out"},
+        "full": {
+            "button": "input_button.bins_out",
+            "quest_title": "Carry out the bins",
+            "quest_key": "waste:*",
+            "credit_person": "person.you",
+        },
+    },
+}
+
+_AUTOMATIONS = "cuest_bp_automations"
+_CALENDARS = "cuest_bp_calendars"
+
+
+def blueprint_files() -> list[str]:
+    """Blueprint file names, sorted."""
+    return sorted(p.name for p in BLUEPRINT_DIR.glob("*.yaml"))
+
+
+def import_url(file: str) -> str:
+    """The URL users paste into Import blueprint (the blueprint's source_url)."""
+    return SOURCE_URL.format(file)
+
+
+def badge_url(file: str) -> str:
+    """My Home Assistant link that opens the import dialog for this blueprint."""
+    return (
+        "https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url="
+        + quote(import_url(file), safe="")
+    )
+
+
+async def install_blueprints(hass: HomeAssistant, config_dir: Path | None = None) -> None:
+    """Point the config dir at a scratch folder and copy the blueprints into it."""
+    config_dir = Path(config_dir or tempfile.mkdtemp(prefix="cuest-bp-"))
+    hass.config.config_dir = str(config_dir)
+    target = config_dir / "blueprints" / "automation" / "cuest"
+    await hass.async_add_executor_job(
+        lambda: shutil.copytree(BLUEPRINT_DIR, target, dirs_exist_ok=True)
+    )
+
+
+async def add_automation(
+    hass: HomeAssistant,
+    file: str,
+    inputs: dict,
+    alias: str = "t",
+    starting: bool = False,
+) -> str:
+    """Create an automation from a blueprint, assert it is on, return its entity id.
+
+    The first call sets up the automation integration, later calls reload it
+    with all automations added so far. With starting=True the automation is
+    added while Home Assistant is still starting, so `homeassistant: start`
+    triggers fire on `ha_started(hass)` as they do after a real restart.
+    """
+    slug = slugify(alias)
+    configs: list[dict] = hass.data.setdefault(_AUTOMATIONS, [])
+    configs[:] = [c for c in configs if c["id"] != slug]
+    configs.append({
+        "id": slug,
+        "alias": alias,
+        "use_blueprint": {"path": f"cuest/{file}", "input": inputs},
+    })
+    if starting:
+        # During boot automations load while hass is not_running; they attach
+        # their triggers on EVENT_HOMEASSISTANT_STARTED with
+        # home_assistant_start=True. (With CoreState.starting they attach at
+        # once as a plain reload and `homeassistant: start` never fires.)
+        hass.set_state(CoreState.not_running)
+    if "automation" not in hass.config.components:
+        assert await async_setup_component(hass, "automation", {"automation": configs})
+    else:
+        with patch(
+            "homeassistant.config.load_yaml_config_file",
+            autospec=True,
+            return_value={"automation": configs},
+        ):
+            await hass.services.async_call("automation", "reload", blocking=True)
+    await hass.async_block_till_done()
+    entity_id = f"automation.{slug}"
+    state = hass.states.get(entity_id)
+    assert state is not None and state.state == "on", state
+    return entity_id
+
+
+async def ha_started(hass: HomeAssistant) -> None:
+    """Finish a start begun with add_automation(..., starting=True)."""
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done()
+
+
+def mock_phone(hass: HomeAssistant, name: str = "Test Phone") -> tuple[str, list[ServiceCall]]:
+    """A Companion app phone: (device id, calls of notify.mobile_app_<name>)."""
+    entry = MockConfigEntry(domain="mobile_app", title=name, data={"device_name": name})
+    entry.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={("mobile_app", slugify(name))},
+        name=name,
+        manufacturer="Apple",
+        model="iPhone",
+    )
+    calls = async_mock_service(hass, "notify", f"mobile_app_{slugify(name)}")
+    return device.id, calls
+
+
+async def tap_action(hass: HomeAssistant, call: ServiceCall, title: str = "Done") -> str:
+    """Tap the actionable notification button `title` of a sent notification.
+
+    Fires `mobile_app_notification_action` the way the Companion app does and
+    returns the action id. Fails when the notification has no such button.
+    """
+    buttons = call.data.get("data", {}).get("actions", [])
+    action = next((b["action"] for b in buttons if b.get("title") == title), None)
+    assert action, f"no {title!r} button in {buttons}"
+    hass.bus.async_fire(NOTIFY_ACTION_EVENT, {"action": action})
+    await hass.async_block_till_done()
+    return action
+
+
+def mock_cuest(
+    hass: HomeAssistant,
+    created: bool = True,
+    raise_exception: Exception | None = None,
+    unregistered: tuple[str, ...] = (),
+) -> dict[str, list[ServiceCall]]:
+    """Stand in for the Cuest integration: the open-quests sensor and its services.
+
+    `raise_exception` makes every Cuest service raise it (Cuest down);
+    `unregistered` leaves services out (an older Cuest without them).
+    Returns the recorded calls by service name.
+    """
+    set_cuest_state(
+        hass,
+        state="0",
+        quests=[],
+        quest_keys=[],
+        quest_of_day=None,
+        done_today=0,
+        done_week=0,
+        xp_week=0,
+        stats_day=dt_util.now().date().isoformat(),
+        stats_week=dt_util.now().strftime("%G-W%V"),
+    )
+    calls: dict[str, list[ServiceCall]] = {}
+    for service in ("add_quest", "complete_quest", "start_quest"):
+        calls[service] = []
+        if service in unregistered:
+            continue
+
+        async def handle(call: ServiceCall, _log=calls[service], _svc=service):
+            _log.append(call)
+            if raise_exception is not None:
+                raise raise_exception
+            if _svc == "add_quest" and call.return_response:
+                return {"quest_id": "q1", "title": call.data["title"], "created": created}
+            return None
+
+        hass.services.async_register(
+            "cuest",
+            service,
+            handle,
+            supports_response=(
+                SupportsResponse.OPTIONAL if service == "add_quest" else SupportsResponse.NONE
+            ),
+        )
+    return calls
+
+
+def set_cuest_state(hass: HomeAssistant, state: str | None = None, **attributes: Any) -> None:
+    """Change the open-quests sensor: keeps what is not given."""
+    old = hass.states.get(CUEST_SENSOR)
+    attrs = dict(old.attributes) if old else {}
+    attrs.update(attributes)
+    if state is None:
+        state = old.state if old else str(len(attrs.get("quests", [])))
+    hass.states.async_set(CUEST_SENSOR, state, attrs)
+
+
+class _Calendar(CalendarEntity):
+    """A calendar entity served through the real calendar integration."""
+
+    def __init__(self, entity_id: str, events: list[CalendarEvent]) -> None:
+        self.entity_id = entity_id
+        self._attr_name = entity_id.split(".", 1)[1]
+        self.events = events
+
+    @property
+    def event(self) -> CalendarEvent | None:
+        return None
+
+    async def async_get_events(self, hass, start_date, end_date) -> list[CalendarEvent]:
+        return [
+            e for e in self.events
+            if e.start_datetime_local < end_date and e.end_datetime_local > start_date
+        ]
+
+
+def _when(value: str | dt.date | dt.datetime) -> dt.date | dt.datetime:
+    if isinstance(value, (dt.date, dt.datetime)):
+        return value
+    if len(value) == 10:
+        return dt.date.fromisoformat(value)
+    when = dt_util.parse_datetime(value)
+    assert when is not None, value
+    return when if when.tzinfo else when.replace(tzinfo=dt_util.get_default_time_zone())
+
+
+async def mock_calendar(hass: HomeAssistant, entity_id: str, events: list[dict]) -> str:
+    """A calendar answering the real `calendar.get_events` service.
+
+    Events are dicts with `summary`, `start`, `end` (date "2026-12-09" for
+    all-day, else a datetime; naive strings are local time) and optional
+    `description` / `location`. Calling it again for the same entity replaces
+    its events.
+    """
+    events_ = [
+        CalendarEvent(
+            start=_when(e["start"]),
+            end=_when(e["end"]),
+            summary=e["summary"],
+            description=e.get("description"),
+            location=e.get("location"),
+        )
+        for e in events
+    ]
+    store: dict[str, Any] = hass.data.setdefault(_CALENDARS, {"entities": {}})
+    if entity_id in store["entities"]:
+        store["entities"][entity_id].events = events_
+        return entity_id
+    entity = _Calendar(entity_id, events_)
+    if "add" not in store:
+
+        async def setup_platform(hass, config, add_entities, discovery_info=None):
+            store["add"] = add_entities
+
+        mock_integration(hass, MockModule("cuest_test"))
+        mock_platform(hass, "cuest_test.calendar", MockPlatform(async_setup_platform=setup_platform))
+        assert await async_setup_component(hass, "calendar", {"calendar": {"platform": "cuest_test"}})
+        await hass.async_block_till_done()
+    store["entities"][entity_id] = entity
+    store["add"]([entity])
+    await hass.async_block_till_done()
+    return entity_id
+
+
+async def at(hass: HomeAssistant, freezer, local: str) -> None:
+    """Move time to a Europe/Vienna wall-clock time ("2026-12-08 18:00") and let timers run."""
+    naive = dt_util.parse_datetime(local)
+    assert naive is not None and naive.tzinfo is None, local
+    when = naive.replace(tzinfo=dt_util.get_time_zone(TZ))
+    freezer.move_to(when)
+    async_fire_time_changed(hass, when)
+    await hass.async_block_till_done()
+
+
+def _texts(node: Any, keys: frozenset[str], out: list[str]) -> None:
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key in keys and isinstance(value, str):
+                out.append(value)
+            _texts(value, keys, out)
+    elif isinstance(node, list):
+        for item in node:
+            _texts(item, keys, out)
+
+
+def _text_input_defaults(inputs: dict, out: list[str]) -> None:
+    for spec in inputs.values():
+        if not isinstance(spec, dict):
+            continue
+        if "input" in spec:
+            _text_input_defaults(spec["input"], out)
+        elif "text" in (spec.get("selector") or {}):
+            default = spec.get("default")
+            values = default if isinstance(default, list) else [default]
+            out.extend(v for v in values if isinstance(v, str))
+
+
+def walk_copy(data: dict) -> list[str]:
+    """Every user-facing string: under name/description/title/message keys and text input defaults."""
+    out: list[str] = []
+    _texts(data, frozenset({"name", "description", "title", "message"}), out)
+    _text_input_defaults(data.get("blueprint", {}).get("input", {}), out)
+    return out

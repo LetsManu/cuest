@@ -296,7 +296,11 @@ Assistant app so it is registered, then:
    quest (for example "Empty the dishwasher").
 3. Scanning the tag now completes that quest. The quest is credited to the
    first Cuest player (Home Assistant automations do not say who scanned the
-   tag).
+   tag), unless you pick a person in **Credit to**.
+
+The blueprint can also finish house-automation quests by key (for example
+`waste:*` for the bins), and there is a button version. See
+[House automations](automations.md#finish-a-quest-with-an-nfc-tag).
 
 ## When something goes wrong
 

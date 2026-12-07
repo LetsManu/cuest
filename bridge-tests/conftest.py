@@ -7,6 +7,8 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.cuest.const import CONF_SECRET, CONF_URL, DOMAIN
 
+from blueprint_harness import TZ, install_blueprints
+
 
 @pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(enable_custom_integrations):
@@ -21,6 +23,7 @@ class FakeCuestClient:
         self.callbacks = {}
         self.api_calls = []
         self.api_result = (200, {})
+        self.api_exception: Exception | None = None
         self.connected = True
 
     def on_message(self, type, cb):
@@ -37,6 +40,8 @@ class FakeCuestClient:
 
     async def api(self, method, path, body=None, timeout=10):
         self.api_calls.append((method, path, body))
+        if self.api_exception is not None:
+            raise self.api_exception
         return self.api_result
 
     def push(self, msg):
@@ -72,3 +77,11 @@ async def cuest(hass):
         yield hass, client, entry
         await hass.config_entries.async_unload(entry.entry_id)
         await hass.async_block_till_done()
+
+
+@pytest.fixture
+async def blueprints(hass, tmp_path):
+    """The Cuest blueprints installed in a scratch config dir, time zone Europe/Vienna."""
+    await hass.config.async_set_time_zone(TZ)
+    await install_blueprints(hass, tmp_path)
+    yield hass

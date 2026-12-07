@@ -161,9 +161,7 @@ async def test_add_quest_error_paths(cuest, freezer) -> None:
         await hass.services.async_call(DOMAIN, "add_quest", {"title": "A"}, blocking=True)
     assert err.value.translation_key == "action_failed"
 
-    async def boom(*args, **kwargs):
-        raise CuestNotConnected
-    client.api = boom
+    client.api_exception = CuestNotConnected()
     with pytest.raises(HomeAssistantError) as err:
         await hass.services.async_call(DOMAIN, "add_quest", {"title": "A"}, blocking=True)
     assert err.value.translation_key == "not_connected"

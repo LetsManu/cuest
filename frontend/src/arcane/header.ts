@@ -92,7 +92,7 @@ export class CuestArcaneHeader extends ArcaneCard<HeaderConfig> {
       .orbitem .what{font-size:12px;color:${u(A.muted)}}
       @container (max-width:600px){
         .inner{padding:16px;gap:12px}
-        .orbrow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;width:100%}
+        .orbrow{display:grid;grid-template-columns:repeat(var(--orbs,3),minmax(0,1fr));gap:12px;width:100%}
         .orbitem{flex-direction:column;text-align:center;gap:4px}
         .orbitem svg.orb{width:56px;height:56px}
         .orbitem .val{font-size:16px}
@@ -249,7 +249,7 @@ export class CuestArcaneHeader extends ArcaneCard<HeaderConfig> {
       ${this.stars(STARS_WIDE)}
       <div class="inner">
         <div class="titles"><h1>${c.title}</h1><div class="status">${status}</div></div>
-        ${c.orbs.length ? html`<div class="orbrow">${c.orbs.map((o, i) => this.orbItem(h, o, i))}</div>` : nothing}
+        ${c.orbs.length ? html`<div class="orbrow" style="--orbs:${c.orbs.length}">${c.orbs.map((o, i) => this.orbItem(h, o, i))}</div>` : nothing}
       </div>
     </div>`;
   }

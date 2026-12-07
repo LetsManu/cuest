@@ -245,3 +245,37 @@ describe('orb validation', () => {
     expect(set({ preset: 'percent' })).toThrow(/^Error: cuest-orb-card:|cuest-orb-card:/);
   });
 });
+
+describe('ratio show: value', () => {
+  const h = (lang = 'en') => fakeHass({ language: lang, states: { 'sensor.kwh': st('1234.5', { unit_of_measurement: 'kWh' }), 'sensor.max': st('2469') } });
+  it('defaults to percent', async () => {
+    const el = await mount(TAG, { preset: 'ratio', entity: 'sensor.kwh', max: 'sensor.max' }, h());
+    expect(text(el)).toContain('50%');
+  });
+  it('shows the raw value with its unit, locale aware, while the liquid uses value/max', async () => {
+    const el = await mount(TAG, { preset: 'ratio', show: 'value', entity: 'sensor.kwh', max: 2469 }, h());
+    expect(root(el).querySelector('.line .num')!.textContent).toBe('1,234.5 kWh');
+    expect(root(el).querySelector('[data-wave="front"]')!.getAttribute('transform')).toBe('translate(0,34)');
+    const de = await mount(TAG, { preset: 'ratio', show: 'value', entity: 'sensor.kwh', max: 2469 }, h('de'));
+    expect(root(de).querySelector('.line .num')!.textContent).toBe('1.234,5 kWh');
+  });
+  it('shows a dash for an unknown value and rejects a bad show', async () => {
+    const el = await mount(TAG, { preset: 'ratio', show: 'value', entity: 'sensor.u', max: 10 }, fakeHass({ states: { 'sensor.u': st('unknown', { unit_of_measurement: 'kWh' }) } }));
+    expect(text(el)).toContain('Mana —');
+    const c = document.createElement(TAG) as unknown as { setConfig(c: unknown): void };
+    expect(() => c.setConfig({ preset: 'ratio', show: 'nope', entity: 'sensor.kwh', max: 5 })).toThrow(/show/);
+  });
+});
+
+describe('four orbs on narrow cards', () => {
+  it('shrinks the orbs to 80px under 420px by container query', async () => {
+    const css = (customElements.get(TAG) as unknown as { elementStyles: { cssText: string }[] }).elementStyles.map((s) => s.cssText).join('\n');
+    expect(css).toMatch(/:host\{[^}]*container-type:inline-size/);
+    expect(css).toMatch(/@container \(max-width:\s*419px\)\{[^@]*\.orbs\.four svg\.orb\{[^}]*width:80px[^}]*height:80px/);
+    const h = fakeHass({ states: { 'sensor.p': st('50') } });
+    const four = await mount(TAG, { orbs: Array(4).fill({ preset: 'percent', entity: 'sensor.p' }) }, h);
+    expect(root(four).querySelector('.orbs')!.classList.contains('four')).toBe(true);
+    const two = await mount(TAG, { orbs: Array(2).fill({ preset: 'percent', entity: 'sensor.p' }) }, h);
+    expect(root(two).querySelector('.orbs')!.classList.contains('four')).toBe(false);
+  });
+});

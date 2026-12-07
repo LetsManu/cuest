@@ -240,7 +240,7 @@ describe('collectFaults', () => {
     for (let i = 0; i < 10; i++) {
       states[`sensor.b${i}_battery`] = st(i < 3 ? '10' : '90', { device_class: 'battery', unit_of_measurement: '%', friendly_name: `B${i} Battery` });
     }
-    const r = collectFaults(fakeHass({ states }), opts);
+    const r = collectFaults(fakeHass({ states }), { batteryThreshold: 20, exclude: [] });
     expect(r.checked).toBe(10);
     expect(r.faultyEntities).toBe(3);
     expect(r.health).toBe(70);
@@ -488,7 +488,7 @@ describe('boundaries', () => {
   const bat = (v: string, n: string) => st(v, { device_class: 'battery', unit_of_measurement: '%', friendly_name: `${n} Battery` });
   const temp = (v: string) => st(v, { device_class: 'temperature', unit_of_measurement: '°C', friendly_name: 'T Temperature' });
   const opts = { batteryThreshold: 20, exclude: [] as string[] };
-  const kinds = (states: Record<string, ReturnType<typeof st>>) => collectFaults(fakeHass({ states }), opts).faults.map((f) => f.kind);
+  const kinds = (states: Record<string, ReturnType<typeof st>>) => collectFaults(fakeHass({ states }), { batteryThreshold: 20, exclude: [] }).faults.map((f) => f.kind);
 
   it('critical battery is at most 5 percent', () => {
     expect(kinds({ 'sensor.a_battery': bat('5', 'A') })).toEqual(['battery_critical']);
@@ -524,7 +524,7 @@ describe('boundaries', () => {
   it('rounds health to the nearest percent', () => {
     const states: Record<string, ReturnType<typeof st>> = {};
     for (let i = 0; i < 8; i++) states[`sensor.b${i}_battery`] = bat(i < 3 ? '10' : '90', `B${i}`);
-    expect(collectFaults(fakeHass({ states }), opts).health).toBe(63);
+    expect(collectFaults(fakeHass({ states }), { batteryThreshold: 20, exclude: [] }).health).toBe(63);
   });
 
   it('uses the singular verb for one device', () => {
@@ -663,5 +663,24 @@ describe('whole-house scans are memoised per states object', () => {
     const n = seen.scans;
     run().forEach((r, i) => expect(r).toBe(first[i]));
     expect(seen.scans).toBe(n);
+  });
+});
+
+describe('problem sensors from custom integrations', () => {
+  const states = {
+    'sensor.plc_slow': st('on', { device_class: 'problem', friendly_name: 'PLC unter 100 Mbit/s?' }),
+    'sensor.plc_fine': st('off', { device_class: 'problem' }),
+    'sensor.plain': st('on', { device_class: 'power' }),
+  };
+  it('treats sensor.* with device_class problem and state on as a fault', () => {
+    const r = collectFaults(fakeHass({ states }), { batteryThreshold: 20, exclude: [] });
+    expect(r.faults.map((f) => f.entityIds).flat()).toEqual(['sensor.plc_slow']);
+    expect(r.faults[0].kind).toBe('problem');
+  });
+  it('counts them for health', () => {
+    const r = collectFaults(fakeHass({ states }), { batteryThreshold: 20, exclude: [] });
+    expect(r.checked).toBe(2);
+    expect(r.faultyEntities).toBe(1);
+    expect(r.health).toBe(50);
   });
 });

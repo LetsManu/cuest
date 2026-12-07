@@ -60,7 +60,7 @@ export class CuestRoomsCard extends ArcaneCard<RoomsConfig> {
         const o = a as Record<string, unknown>;
         const area = v.str(o, 'area', `${TAG}: "areas" item`, true) as string;
         const name = v.str(o, 'name', `${TAG}: "areas" item`);
-        const temperature = v.entity(o, 'temperature', `${TAG}: "areas" item`, ['sensor']);
+        const temperature = v.entity(o, 'temperature', `${TAG}: "areas" item`, ['sensor', 'climate']);
         return { area, ...(name ? { name } : {}), ...(temperature ? { temperature } : {}) };
       }
       throw new ConfigError(`${TAG}: "areas" must be a list of area names or { area } items`);

@@ -85,11 +85,16 @@ view name, and set **Theme**.
 
 ## 3. Card reference
 
-All cards check their options when the dashboard loads. A wrong option shows
+All cards check their options when the dashboard loads. A wrong option value shows
 Home Assistant's red error card with the card name and the reason, for example
 `cuest-trail-card: "hours" must be between 1 and 168`. A configured entity that
 does not exist shows a small "Entity not found" panel inside the card.
 Unknown, unavailable and non-numeric values show a dash, never `NaN`.
+
+Standard Home Assistant card keys such as `visibility`, `grid_options` and
+`view_layout` are allowed on every card. Option names a card does not know are
+ignored without an error, so a misspelled name silently does nothing: check the
+spelling if an option has no effect.
 
 Entity ids in the options always look like `domain.name`.
 
@@ -136,6 +141,7 @@ takes:
 | `color` | by preset | `mana` (online, percent, ratio), `health` (health), `glow` (lights). |
 | `entity` | none | Required for `percent` and `ratio`. |
 | `max` | none | Required for `ratio`: a number above 0 or an entity id. |
+| `show` | `percent` | `ratio` only. `percent` shows the share; `value` shows the entity's own value with its unit (for example `1,234.5 kWh`). The liquid level is always value divided by `max`. |
 | `label` | by colour | Word before the number: Mana, Health or Glow. |
 | `sublabel` | by preset | Small text under the number, for example "online", "3 quests", "lights on". |
 | `domains` | none | `online` only: count only these domains. Without it, automation, script, scene, zone, sun, person, update and `input_*` are skipped. |
@@ -214,7 +220,7 @@ Everything that needs a hand, as small quests with XP, found by itself:
 | Quest | When | XP |
 |---|---|---|
 | Critical battery | `sensor` with `device_class: battery` and unit `%`, at or below 5 % | 30 |
-| Problem | `binary_sensor` with `device_class: problem` that is `on`; two or more on devices of the same model become one scroll | 20 |
+| Problem | `binary_sensor` or `sensor` with `device_class: problem` that is `on`; two or more on devices of the same model become one scroll | 20 |
 | Impossible temperature | temperature sensor below -50 or above 100 degrees C (Fahrenheit is converted); merged into the device's battery scroll if it has one | 10 |
 | Update | an `update.*` entity that is `on` | 10 |
 | Low battery | a battery `sensor` at or below `battery_threshold`; or a `binary_sensor` with `device_class: battery` that is `on` | 5 |
@@ -288,13 +294,15 @@ type: custom:cuest-hero-card
 
 One row per room with the number of lit lights and the temperature. A row shows
 "check" when the only reading is impossible and "battery" when the sensor's
-battery is at or below `battery_threshold`.
+battery is at or below `battery_threshold`. Without a `temperature` override the card prefers a thermostat
+(`climate.*`) in the area and skips sensors whose device or name mentions an oven, stove, fridge or freezer
+(oven, herd, backofen, ofen, kühlschrank, gefrier and similar).
 
 | Option | Default | Notes |
 |---|---|---|
 | `title` | `Rooms` | `null` hides the heading. |
 | `heading` | `outside` | `outside` puts the heading above the panel, `inside` inside it. |
-| `areas` | all areas | A list of area names or ids, or items `{ area, name, temperature }`. |
+| `areas` | all areas | A list of area names or ids, or items `{ area, name, temperature }`. `temperature` is a `sensor.*` or a `climate.*` entity (its `current_temperature`). |
 | `path` | none | Makes rows tappable. `{area}` is replaced by the area id. |
 | `battery_threshold` | `20` | 1 to 100. |
 

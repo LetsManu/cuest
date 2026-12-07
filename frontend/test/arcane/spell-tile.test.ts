@@ -451,3 +451,24 @@ describe('updates and config', () => {
     expect(tile(el).getAttribute('aria-pressed')).toBe('true');
   });
 });
+
+describe('button and scene action text', () => {
+  const wideText = (el: HTMLElement) => root(el).querySelector('.state')?.textContent;
+  it.each([
+    ['button.doorbell', 'unknown', 'Press'],
+    ['button.doorbell', '2026-11-24T10:00:00+00:00', 'Press'],
+    ['scene.movie', 'unknown', 'Run'],
+    ['scene.movie', '2026-11-24T10:00:00+00:00', 'Run'],
+  ])('%s in state %s shows %s on a wide tile', async (id, state, word) => {
+    const el = await mount(TAG, { entity: id, variant: 'wide' }, one(id, st(state, { friendly_name: 'Thing' })));
+    expect(wideText(el)).toBe(word);
+  });
+  it('state_text still overrides', async () => {
+    const el = await mount(TAG, { entity: 'button.doorbell', variant: 'wide', state_text: 'Ring' }, one('button.doorbell', st('unknown', { friendly_name: 'Bell' })));
+    expect(wideText(el)).toBe('Ring');
+  });
+  it('lights still show a dash when unknown', async () => {
+    const el = await mount(TAG, { entity: 'light.a', variant: 'wide' }, one('light.a', light('unknown')));
+    expect(wideText(el)).toBe('—');
+  });
+});

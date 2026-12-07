@@ -2,7 +2,7 @@ import { html, nothing, svg, css, unsafeCSS, type SVGTemplateResult, type Templa
 import type { HomeAssistant } from '../hass-types';
 import { ArcaneCard, ConfigError, registerCard, v } from './base';
 import { ARCANE_COPY, fill } from './copy';
-import { fmtPercent, num } from './format';
+import { fmtNumber, fmtPercent, num } from './format';
 import { collectFaults, lightStats, matches, onlineShare } from './house';
 import { ARCANE, FONT_PIXEL } from './theme';
 
@@ -18,6 +18,7 @@ export interface OrbItem {
   preset: OrbPreset;
   entity?: string;
   max?: number | string;
+  show?: 'percent' | 'value';
   color: OrbColor;
   label?: string;
   sublabel?: string;
@@ -36,6 +37,7 @@ export interface OrbValue {
 }
 
 const PRESETS: readonly OrbPreset[] = ['percent', 'ratio', 'online', 'lights', 'health'];
+const SHOWS: readonly ('percent' | 'value')[] = ['percent', 'value'];
 const COLORS: readonly OrbColor[] = ['mana', 'health', 'glow'];
 const DEFAULT_COLOR: Record<OrbPreset, OrbColor> = { percent: 'mana', ratio: 'mana', online: 'mana', health: 'health', lights: 'glow' };
 const COLOR_NAME: Record<OrbColor, string> = { mana: C.orb.online.label, health: C.orb.health.label, glow: C.orb.lights.label };
@@ -63,6 +65,7 @@ export function validateOrb(raw: unknown, tag: string): OrbItem {
     if (typeof m === 'number' && Number.isFinite(m) && m > 0) item.max = m;
     else if (typeof m === 'string' && /^[a-z0-9_]+\.[a-z0-9_]+$/.test(m)) item.max = m;
     else throw new ConfigError(`${tag}: "max" must be a number above 0 or an entity id`);
+    item.show = v.oneOf(r, 'show', tag, SHOWS, 'percent');
   }
   const label = v.str(r, 'label', tag);
   if (label) item.label = label;
@@ -106,7 +109,9 @@ export function orbValue(h: HomeAssistant, item: OrbItem): OrbValue {
       const x = stateNum(h, item.entity);
       const max = typeof item.max === 'number' ? item.max : stateNum(h, item.max);
       const p = x === null || max === null || max <= 0 ? null : x / max;
-      return out(p, fmtPercent(p === null ? null : 100 * p), '', fill(C.orbAria.percent, { name, n: pctOf(p) }));
+      const unit = item.entity ? h.states[item.entity]?.attributes?.unit_of_measurement : undefined;
+      const text = item.show === 'value' ? `${fmtNumber(x, h.locale?.language)}${typeof unit === 'string' && unit && x !== null ? ` ${unit}` : ''}` : fmtPercent(p === null ? null : 100 * p);
+      return out(p, text, '', fill(C.orbAria.percent, { name, n: pctOf(p) }));
     }
     case 'online': {
       const s = onlineShare(h, { domains: item.domains, integrations: item.integrations, exclude: item.exclude });
@@ -176,11 +181,16 @@ export class CuestOrbCard extends ArcaneCard<OrbCardConfig> {
   static styles = [
     ...ArcaneCard.styles,
     css`
+      :host{container-type:inline-size}
       .orbs{position:relative;display:flex;justify-content:space-around;padding:16px 8px 12px;overflow:hidden}
       .cell{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}
       .cell .line{font-family:${u(FONT_PIXEL)};font-size:14px}
       .cell .sub{font-size:11px;color:${u(A.muted)}}
       .cell .warn{max-width:120px}
+      @container (max-width:419px){
+        .orbs.four svg.orb{width:80px;height:80px}
+        .orbs.four{padding-left:4px;padding-right:4px}
+      }
     `,
   ];
 
@@ -210,7 +220,7 @@ export class CuestOrbCard extends ArcaneCard<OrbCardConfig> {
   protected render(): TemplateResult | typeof nothing {
     const h = this._hass;
     if (!h || !this.config) return nothing;
-    return html`<div class="panel rim orbs">
+    return html`<div class="panel rim orbs${this.config.orbs.length >= 4 ? ' four' : ''}">
       ${SPARKS.map((s) => html`<span class="spark" style="left:${s.left}px;bottom:${s.bottom}px;animation-delay:${s.delay}s;background:${s.bg}"></span>`)}
       ${this.config.orbs.map((item, i) => this.cell(h, item, i))}
     </div>`;

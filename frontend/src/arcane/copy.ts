@@ -77,6 +77,8 @@ export const ARCANE_COPY = {
   bardPrev: 'Previous',
   bardNext: 'Next',
   bardProgress: 'Track progress',
+  spellPress: 'Press',
+  spellRun: 'Run',
   spellOn: 'On',
   spellOff: 'Off',
   spellGroupOn: '{n} on',

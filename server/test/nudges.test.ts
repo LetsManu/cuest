@@ -45,12 +45,12 @@ function setup(start: string) {
   nudges = new NudgeService({ bus, hub, quests, questsRepo, templates, players, clock, tz: 'Europe/Berlin' });
 }
 
-function mkQuest(title: string, nudge: Partial<NudgeConfig> = {}) {
+function mkQuest(title: string, nudge: Partial<NudgeConfig> = {}, expiresAt?: string) {
   const t = templates.create(
     { title, energy: 'low', minutes: 10, xp: 30, gold: 10, source: 'manual', rule: null, schedule: null, nudge: { ...DEFAULT_NUDGE, ...nudge }, wheneverAfterHours: 12, enabled: true },
     clock.now(),
   );
-  return quests.open({ templateId: t.id, title, energy: 'low', minutes: 10, xp: 30 }).quest;
+  return quests.open({ templateId: t.id, title, energy: 'low', minutes: 10, xp: 30, ...(expiresAt ? { expiresAt } : {}) }).quest;
 }
 
 const notifies = () => calls.filter((c) => c.domain === 'notify' && c.data.message !== 'clear_notification');
@@ -74,6 +74,15 @@ describe('NudgeService', () => {
       { verb: 'LATER', questId: q.id, playerId: A.id },
     ]);
     expect(questsRepo.get(q.id)).toMatchObject({ nudgeCount: 1, lastNudgeAt: clock.now().toISOString() });
+  });
+
+  it('an expired templated quest clears its notification', () => {
+    const q = mkQuest('Dishes', {}, '2026-11-24T10:01:00.000Z');
+    calls.length = 0;
+    quests.sweep(new Date('2026-11-24T10:02:00.000Z'));
+    const clears = calls.filter((c) => c.data.message === 'clear_notification');
+    expect(clears).toHaveLength(1);
+    expect(clears[0]).toMatchObject({ domain: 'notify', service: 'mobile_app_iphone', data: { data: { tag: `cuest-${q.id}` } } });
   });
 
   it('manual quests without template do not notify', () => {

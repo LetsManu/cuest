@@ -4,7 +4,7 @@ Cuest turns everyday chores into small, friendly quests. It connects to your
 Home Assistant, notices things like "the washing machine just finished", and
 offers a quest to whoever is home. Finish quests to earn XP and gold and level
 up. There are no penalties: quests never expire in a scary way, they just wait
-until you are ready.
+until you are ready. Only quests nobody started and that a house automation gave an expiry (for example a bin pickup that has passed) quietly lapse; a quest someone is working on never disappears.
 
 **Set up with Home Assistant:** [docs/install-home-assistant.md](docs/install-home-assistant.md)
 

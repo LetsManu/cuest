@@ -242,4 +242,118 @@ describe('QuestService.done reward engine v2', () => {
     const r = svc.done(q.id, A.id);
     expect(r.reward.lines.map((l) => l.label)).toEqual(['Quest', 'Quest of the day']);
   });
+  describe('dedupe keys, title join and expiry', () => {
+    const keyed = (over: Record<string, unknown> = {}) => ({ title: 'Carry out paper', energy: 'low' as const, minutes: 5, xp: 15, dedupeKey: 'waste:cal:2026-12-09', ...over });
+
+    it('the same key twice returns the same quest, also after done', () => {
+      const first = service.open(keyed());
+      const second = service.open(keyed());
+      expect(first.created).toBe(true);
+      expect(second.created).toBe(false);
+      expect(second.quest.id).toBe(first.quest.id);
+      expect(first.quest.dedupeKey).toBe('waste:cal:2026-12-09');
+      expect(db.prepare('SELECT COUNT(*) AS n FROM quests').get()).toEqual({ n: 1 });
+      service.done(first.quest.id, A.id);
+      const third = service.open(keyed());
+      expect(third.created).toBe(false);
+      expect(third.quest.id).toBe(first.quest.id);
+      expect(third.quest.status).toBe('done');
+      expect(db.prepare('SELECT COUNT(*) AS n FROM quests').get()).toEqual({ n: 1 });
+    });
+
+    it('a keyed open joins a live manual quest with the same title and sets its key', () => {
+      const manual = service.open({ title: 'Hang up the laundry', energy: 'low', minutes: 5, xp: 30 }).quest;
+      const opened = vi.fn();
+      bus.on('quest:opened', opened);
+      const joined = service.open(keyed({ title: 'hang up the LAUNDRY ', dedupeKey: 'laundry:x:1' }));
+      expect(joined.created).toBe(false);
+      expect(joined.quest.id).toBe(manual.id);
+      expect(joined.quest.dedupeKey).toBe('laundry:x:1');
+      expect(opened).not.toHaveBeenCalled();
+    });
+
+    it('a done quest with the same title does not join', () => {
+      const manual = service.open({ title: 'Hang up the laundry', energy: 'low', minutes: 5, xp: 30 }).quest;
+      service.done(manual.id, A.id);
+      const r = service.open(keyed({ title: 'Hang up the laundry', dedupeKey: 'laundry:x:2' }));
+      expect(r.created).toBe(true);
+      expect(r.quest.id).not.toBe(manual.id);
+    });
+
+    it('an existing key wins over a title match', () => {
+      const a = service.open(keyed({ title: 'One', dedupeKey: 'k:1' })).quest;
+      service.open({ title: 'Two', energy: 'low', minutes: 5, xp: 10 });
+      const again = service.open(keyed({ title: 'Two', dedupeKey: 'k:1' }));
+      expect(again.quest.id).toBe(a.id);
+    });
+
+    it('umlaut titles join case-insensitively', () => {
+      const a = service.open({ title: 'Küche lüften', energy: 'low', minutes: 5, xp: 10 }).quest;
+      const r = service.open(keyed({ title: 'KÜCHE LÜFTEN', dedupeKey: 'airing:k:1' }));
+      expect(r.created).toBe(false);
+      expect(r.quest.id).toBe(a.id);
+    });
+
+    it('rule 3: template open then keyed open gives one quest', () => {
+      const t = service.open({ ...input, title: 'Hang up the laundry' });
+      const r = service.open(keyed({ title: 'Hang up the laundry', dedupeKey: 'laundry:x:3' }));
+      expect(r.created).toBe(false);
+      expect(r.quest.id).toBe(t.quest.id);
+      expect(r.quest.dedupeKey).toBe('laundry:x:3');
+      expect(r.quest.templateId).toBe(input.templateId);
+    });
+
+    it('rule 3: keyed open then template open gives one quest carrying the template, without a second quest:opened', () => {
+      const opened = vi.fn();
+      bus.on('quest:opened', opened);
+      const k = service.open(keyed({ title: 'Hang up the laundry', dedupeKey: 'laundry:x:4' }));
+      const t = service.open({ ...input, title: 'hang up the laundry' });
+      expect(t.created).toBe(false);
+      expect(t.quest.id).toBe(k.quest.id);
+      expect(t.quest.templateId).toBe(input.templateId);
+      expect(t.quest.dedupeKey).toBe('laundry:x:4');
+      expect(opened).toHaveBeenCalledTimes(1);
+      expect(db.prepare('SELECT COUNT(*) AS n FROM quests').get()).toEqual({ n: 1 });
+    });
+
+    it('a template open does not take over a keyed quest with another title', () => {
+      service.open(keyed({ title: 'Something else' }));
+      const t = service.open(input);
+      expect(t.created).toBe(true);
+    });
+
+    it('sweep expires quests past expiresAt once, quietly, and keeps them out of listVisible', () => {
+      const expired = vi.fn();
+      bus.on('quest:expired', expired);
+      const q = service.open(keyed({ expiresAt: new Date(clock.now().getTime() + 60_000).toISOString() })).quest;
+      const w = service.open({ title: 'Pool one', energy: 'low', minutes: 5, xp: 10, expiresAt: new Date(clock.now().getTime() + 60_000).toISOString() }).quest;
+      quests.update(w.id, { status: 'whenever', wheneverAt: clock.now().toISOString() });
+      const plain = service.open({ title: 'No expiry', energy: 'low', minutes: 5, xp: 10 }).quest;
+      const later = new Date(clock.now().getTime() + 2 * 60_000);
+      service.sweep(later);
+      service.sweep(later);
+      expect(quests.get(q.id)?.status).toBe('expired');
+      expect(quests.get(w.id)?.status).toBe('expired');
+      expect(quests.get(plain.id)?.status).toBe('open');
+      expect(expired).toHaveBeenCalledTimes(2);
+      const v = service.listVisible();
+      expect([...v.active, ...v.open, ...v.whenever].map((x) => x.id)).toEqual([plain.id]);
+    });
+
+    it('sweep never expires an active quest', () => {
+      const q = service.open(keyed({ expiresAt: new Date(clock.now().getTime() + 60_000).toISOString() })).quest;
+      service.start(q.id, A.id);
+      service.sweep(new Date(clock.now().getTime() + 5 * 60_000));
+      expect(quests.get(q.id)?.status).toBe('active');
+    });
+
+    it('an expired keyed quest stays known: same key does not recreate it', () => {
+      const q = service.open(keyed({ expiresAt: new Date(clock.now().getTime() + 60_000).toISOString() })).quest;
+      service.sweep(new Date(clock.now().getTime() + 2 * 60_000));
+      const again = service.open(keyed());
+      expect(again.created).toBe(false);
+      expect(again.quest.id).toBe(q.id);
+    });
+  });
+
 });

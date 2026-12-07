@@ -41,6 +41,7 @@ export class NudgeService {
     bus.on('quest:started', (q) => this.onResolved(q));
     bus.on('quest:done', (e) => this.onResolved(e.quest));
     bus.on('quest:whenever', (q) => this.onResolved(q));
+    bus.on('quest:expired', (q) => this.onResolved(q));
   }
 
   tick(now: Date): void {

@@ -1,5 +1,5 @@
 export type Energy = 'low' | 'medium' | 'high';
-export type QuestStatus = 'open' | 'active' | 'done' | 'whenever';
+export type QuestStatus = 'open' | 'active' | 'done' | 'whenever' | 'expired';
 export type Rule =
   | { type: 'state'; entityId: string; to: string[]; from?: string[]; normalize?: boolean }
   | {
@@ -80,6 +80,10 @@ export interface Quest {
   lastNudgeAt: string | null;
   /** 'dice_suggestion': accepted from the energy dice; pays a small flat reward. */
   source?: QuestSource | null;
+  /** Caller-derived key (e.g. `waste:cal:2026-12-09`): one quest per key, ever. */
+  dedupeKey?: string | null;
+  /** ISO instant after which an unstarted quest quietly lapses; null = never. */
+  expiresAt?: string | null;
 }
 export interface LedgerEntry {
   id: string;

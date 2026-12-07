@@ -38,6 +38,10 @@ export interface OpenInput {
   gold?: number;
   wheneverAfterHours?: number;
   source?: QuestSource;
+  /** Caller-derived; the server only enforces uniqueness. */
+  dedupeKey?: string;
+  /** ISO instant with offset; the route checks it lies in the future. */
+  expiresAt?: string;
 }
 
 export class QuestService {
@@ -76,6 +80,17 @@ export class QuestService {
   }
 
   open(input: OpenInput): { quest: Quest; created: boolean } {
+    if (input.dedupeKey) {
+      // Rule 1: a known key (any status, ever) returns that quest untouched.
+      const known = this.quests.findByDedupeKey(input.dedupeKey);
+      if (known) return { quest: known, created: false };
+      // Rule 2: join a live quest with the same title; it keeps an existing key.
+      const same = this.quests.findLiveByTitle(input.title);
+      if (same) {
+        const quest = same.dedupeKey ? same : this.quests.update(same.id, { dedupeKey: input.dedupeKey });
+        return { quest, created: false };
+      }
+    }
     if (input.templateId) {
       const live = this.quests.findLiveByTemplate(input.templateId);
       if (live) {
@@ -90,6 +105,12 @@ export class QuestService {
           return { quest, created: false };
         }
         return { quest: live, created: false };
+      }
+      // Rule 3: a live keyed quest (made by an automation) with this title becomes the template's quest.
+      const keyed = this.quests.findLiveByTitle(input.title, { keyedOnly: true });
+      if (keyed) {
+        const quest = this.quests.update(keyed.id, { templateId: input.templateId });
+        return { quest, created: false };
       }
     }
     const quest: Quest = {
@@ -112,6 +133,8 @@ export class QuestService {
       nudgeCount: 0,
       lastNudgeAt: null,
       source: input.source ?? null,
+      dedupeKey: input.dedupeKey ?? null,
+      expiresAt: input.expiresAt ?? null,
     };
     this.quests.insert(quest);
     this.bus.emit('quest:opened', quest);
@@ -207,6 +230,13 @@ export class QuestService {
   }
 
   sweep(now: Date): void {
+    // Only quests nobody started lapse: an active quest is somebody's work and is left alone.
+    for (const q of this.quests.listByStatus(['open', 'whenever'])) {
+      if (q.expiresAt && new Date(q.expiresAt).getTime() <= now.getTime()) {
+        const quest = this.quests.update(q.id, { status: 'expired' });
+        this.bus.emit('quest:expired', quest);
+      }
+    }
     for (const q of this.quests.listByStatus(['open'])) {
       const due = new Date(q.createdAt).getTime() + q.wheneverAfterHours * 3_600_000;
       if (due <= now.getTime()) {

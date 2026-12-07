@@ -48,7 +48,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   if (deps.hub) await registerBridgeRoute(app, deps.hub);
   app.get('/api/health', async () => ({ ok: true, bridge: deps.bridgeConnected() }));
   registerPlayerRoutes(app, deps.players, clock, deps.onPlayersChanged ?? (() => {}), deps.currentStreak);
-  registerQuestRoutes(app, deps.quests, () => deps.questOfDay?.(clock.now()) ?? null);
+  registerQuestRoutes(app, deps.quests, () => deps.questOfDay?.(clock.now()) ?? null, clock);
   if (deps.dice && deps.sprints) registerPlayRoutes(app, deps.dice, deps.sprints, (id) => deps.players.get(id) !== null);
   if (deps.settings) registerSettingsRoutes(app, deps.settings);
   registerShopRoutes(app, deps.shop);

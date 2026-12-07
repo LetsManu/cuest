@@ -23,6 +23,7 @@ let pid: string;
 let items: ItemsRepo;
 let shop: ShopService;
 let clock: FakeClock;
+let ledger: LedgerRepo;
 
 beforeEach(() => {
   const db = openDb(':memory:');
@@ -31,11 +32,12 @@ beforeEach(() => {
   const bus = new Bus();
   players = new PlayersRepo(db);
   items = new ItemsRepo(db);
-  quests = new QuestService({ quests: new QuestsRepo(db), players, ledger: new LedgerRepo(db), bus, clock });
+  ledger = new LedgerRepo(db);
+  quests = new QuestService({ quests: new QuestsRepo(db), players, ledger, bus, clock });
   sent = [];
   authFns = [];
   const hub = { send: (m: ServerMessage) => (sent.push(m), true), onAuthenticated: (fn: () => void) => void authFns.push(fn) };
-  publisher = new Publisher({ bus, hub, players, quests, items, clock });
+  publisher = new Publisher({ bus, hub, players, quests, items, clock, ledger, tz: 'Europe/Vienna' });
   shop = new ShopService({ players, items, ledger: new LedgerRepo(db), tx: (fn) => transaction(db, fn), clock, bus, unlocks: new UnlocksRepo(db), hub: { isConnected: () => true, callServiceAwait: () => Promise.resolve({ ok: true }) } });
   pid = players.create({ name: 'Ana', haPerson: 'person.ana' }, clock.now()).id;
 });
@@ -111,6 +113,66 @@ describe('Publisher', () => {
     clock.advance(3601);
     const b = open('B', 10);
     expect(quests.done(b.id, pid).reward.xp).toBe(10);
+  });
+});
+
+describe('Publisher keys, expiry and stats', () => {
+  it('snapshot quests carry dedupeKey and expiresAt (null for plain quests)', () => {
+    const plain = open('Plain', 10);
+    const keyed = quests.open({ title: 'Keyed', energy: 'low', minutes: 5, xp: 10, dedupeKey: 'k:1', expiresAt: '2026-01-02T00:00:00.000Z' }).quest;
+    const byId = Object.fromEntries(lastSnapshot().quests.map((q) => [q.id, q]));
+    expect(byId[plain.id]).toMatchObject({ dedupeKey: null, expiresAt: null });
+    expect(byId[keyed.id]).toMatchObject({ dedupeKey: 'k:1', expiresAt: '2026-01-02T00:00:00.000Z' });
+  });
+
+  it('opened and done events carry dedupe_key', () => {
+    const keyed = quests.open({ title: 'Keyed', energy: 'low', minutes: 5, xp: 10, dedupeKey: 'k:1' }).quest;
+    const plain = open('Plain', 10);
+    expect(events('cuest_quest_opened').map((e) => (e.type === 'fire_event' ? e.data.dedupe_key : undefined))).toEqual(['k:1', null]);
+    quests.done(keyed.id, pid);
+    quests.done(plain.id, pid);
+    expect(events('cuest_quest_done').map((e) => (e.type === 'fire_event' ? e.data.dedupe_key : undefined))).toEqual(['k:1', null]);
+  });
+
+  it('the root snapshot has house stats', () => {
+    const a = open('A', 10);
+    quests.done(a.id, pid);
+    expect(lastSnapshot().stats).toEqual({ day: '2026-01-01', doneToday: 1, week: '2026-W01', doneWeek: 1, xpWeek: 10 });
+  });
+
+  it('quest:expired republishes without the quest and fires no event', () => {
+    const q = quests.open({ title: 'Timed', energy: 'low', minutes: 5, xp: 10, expiresAt: '2026-01-01T10:01:00.000Z' }).quest;
+    sent.length = 0;
+    quests.sweep(new Date('2026-01-01T10:02:00.000Z'));
+    expect(sent.filter((m) => m.type === 'fire_event')).toHaveLength(0);
+    expect(lastSnapshot().quests.map((x) => x.id)).not.toContain(q.id);
+  });
+
+  it('tick republishes once when the local day changes', () => {
+    open('A', 10);
+    sent.length = 0;
+    publisher.tick(clock.now());
+    expect(sent).toHaveLength(0);
+    clock.set(new Date('2026-01-01T23:30:00Z')); // 00:30 on Jan 2 in Vienna
+    publisher.tick(clock.now());
+    expect(sent.filter((m) => m.type === 'snapshot')).toHaveLength(1);
+    expect(lastSnapshot().stats).toMatchObject({ day: '2026-01-02', doneToday: 0 });
+    publisher.tick(clock.now());
+    expect(sent.filter((m) => m.type === 'snapshot')).toHaveLength(1);
+  });
+
+  it('stats are zero when built without ledger', () => {
+    const db2 = openDb(':memory:');
+    migrate(db2);
+    const bus = new Bus();
+    const out: ServerMessage[] = [];
+    const p2 = new PlayersRepo(db2);
+    new Publisher({
+      bus, hub: { send: (m: ServerMessage) => (out.push(m), true) }, players: p2, items: new ItemsRepo(db2), clock,
+      quests: new QuestService({ quests: new QuestsRepo(db2), players: p2, ledger: new LedgerRepo(db2), bus, clock }),
+    });
+    bus.emit('daily:picked', { questId: null });
+    expect(out.at(-1)).toMatchObject({ type: 'snapshot', stats: { doneToday: 0, doneWeek: 0, xpWeek: 0 } });
   });
 });
 

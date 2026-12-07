@@ -46,7 +46,7 @@ describe('repos', () => {
     migrate(db);
     migrate(db);
     const rows = db.prepare('SELECT version FROM schema_version').all() as { version: number }[];
-    expect(rows).toEqual([{ version: 9 }]);
+    expect(rows).toEqual([{ version: 10 }]);
   });
 
   it('players round-trip', () => {
@@ -133,7 +133,41 @@ describe('repos', () => {
       VALUES ('q1', 'Old', 'low', 5, 10, 3, 'open', '2026-11-24T10:00:00.000Z', 12);`);
     migrate(old);
     expect(new QuestsRepo(old).get('q1')).toMatchObject({ title: 'Old', source: null });
-    expect(old.prepare('SELECT version FROM schema_version').all()).toEqual([{ version: 9 }]);
+    expect(old.prepare('SELECT version FROM schema_version').all()).toEqual([{ version: 10 }]);
+  });
+
+  it('migration 10 adds dedupe_key and expires_at; a non-null key is unique', () => {
+    const cols = (db.prepare('PRAGMA table_info(quests)').all() as { name: string }[]).map((c) => c.name);
+    expect(cols).toEqual(expect.arrayContaining(['dedupe_key', 'expires_at']));
+    const ins = (id: string, key: string | null) =>
+      db.prepare(`INSERT INTO quests (id, title, energy, minutes, xp, gold, status, created_at, whenever_after_hours, dedupe_key)
+        VALUES (?, 't', 'low', 5, 10, 3, 'open', '2026-11-24T10:00:00.000Z', 12, ?)`).run(id, key);
+    ins('a', null);
+    ins('b', null);
+    ins('c', 'k:1');
+    expect(() => ins('d', 'k:1')).toThrow();
+  });
+
+  it('QuestsRepo finds by key and by live title; ledger listSince filters by time', () => {
+    const quests = new QuestsRepo(db);
+    const mk = (id: string, title: string, status: string, key: string | null, tpl: string | null = null, at = '2026-11-24T10:00:00.000Z') =>
+      quests.insert({ id, templateId: tpl, title, energy: 'low', minutes: 5, xp: 10, gold: 3, status: status as 'open', createdAt: at, wheneverAfterHours: 12,
+        claimedBy: null, startedAt: null, doneAt: null, doneBy: null, wheneverAt: null, snoozedUntil: null, nudgeCount: 0, lastNudgeAt: null, dedupeKey: key, expiresAt: null });
+    mk('old', 'Küche lüften', 'open', null, null, '2026-11-24T09:00:00.000Z');
+    mk('new', 'küche lüften ', 'whenever', 'k:2', null, '2026-11-24T10:00:00.000Z');
+    mk('gone', 'Gone', 'done', 'k:3');
+    expect(quests.findByDedupeKey('k:3')?.id).toBe('gone');
+    expect(quests.findByDedupeKey('nope')).toBeNull();
+    expect(quests.findLiveByTitle(' KÜCHE LÜFTEN')?.id).toBe('old');
+    expect(quests.findLiveByTitle('KÜCHE LÜFTEN', { keyedOnly: true })?.id).toBe('new');
+    expect(quests.findLiveByTitle('Gone')).toBeNull();
+    const players = new PlayersRepo(db);
+    const ledger = new LedgerRepo(db);
+    const p = players.create({ name: 'A' }, now);
+    ledger.add({ playerId: p.id, questId: null, kind: 'sprint', xp: 5, gold: 0, at: '2026-11-24T10:00:00.000Z', meta: {} });
+    ledger.add({ playerId: p.id, questId: null, kind: 'sprint', xp: 6, gold: 0, at: '2026-11-25T10:00:00.000Z', meta: {} });
+    expect(ledger.listSince('2026-11-25T00:00:00.000Z').map((e) => e.xp)).toEqual([6]);
+    expect(ledger.listSince('2026-11-24T10:00:00.000Z').map((e) => e.xp)).toEqual([5, 6]);
   });
 
   it('quest source round-trips (null by default, dice_suggestion when set)', () => {

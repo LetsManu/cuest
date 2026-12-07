@@ -1,13 +1,15 @@
 import type { BridgeHub } from '../bridge/hub.js';
 import type { SnapshotPlayer, SnapshotQuest } from '../bridge/protocol.js';
 import type { Bus } from '../bus.js';
-import type { Clock } from '../clock.js';
+import { localDate, type Clock } from '../clock.js';
 import { levelForXp, levelUp, titleForLevel } from '../domain/levels.js';
 import type { Player } from '../domain/types.js';
 import type { ItemsRepo } from '../repos/items.js';
 import { findItem } from '../shop/catalog.js';
+import type { LedgerRepo } from '../repos/ledger.js';
 import type { PlayersRepo } from '../repos/players.js';
 import type { QuestService } from './quests.js';
+import { houseStats } from './stats.js';
 
 /** Pushes the game state and notable events to the Home Assistant bridge. */
 export class Publisher {
@@ -16,6 +18,9 @@ export class Publisher {
   private readonly quests: QuestService;
   private readonly items: ItemsRepo;
   private readonly clock: Clock;
+  private readonly ledger: LedgerRepo | undefined;
+  private readonly tz: string;
+  private lastDay: string | null = null;
   private readonly questOfDay: (now: Date) => string | null;
   private readonly currentStreak: (p: Player, now: Date) => number;
 
@@ -26,11 +31,17 @@ export class Publisher {
     quests: QuestService;
     items: ItemsRepo;
     clock: Clock;
+    /** For the house stats; without it they read zero. */
+    ledger?: LedgerRepo;
+    /** Time zone of the house stats (`CUEST_TZ`); defaults to UTC. */
+    tz?: string;
     questOfDay?: (now: Date) => string | null;
     /** The streak as it stands now (0 once a gap can no longer be covered); defaults to the stored one. */
     currentStreak?: (p: Player, now: Date) => number;
   }) {
     this.clock = deps.clock;
+    this.ledger = deps.ledger;
+    this.tz = deps.tz ?? 'UTC';
     this.questOfDay = deps.questOfDay ?? (() => null);
     this.currentStreak = deps.currentStreak ?? ((p) => p.streak);
     this.hub = deps.hub;
@@ -44,11 +55,12 @@ export class Publisher {
       this.hub.send({
         type: 'fire_event',
         event: 'cuest_quest_opened',
-        data: { quest_id: q.id, title: q.title, xp: q.xp, minutes: q.minutes },
+        data: { quest_id: q.id, title: q.title, xp: q.xp, minutes: q.minutes, dedupe_key: q.dedupeKey ?? null },
       });
     });
     deps.bus.on('quest:started', snap);
     deps.bus.on('quest:whenever', snap);
+    deps.bus.on('quest:expired', snap);
     deps.bus.on('quest:snoozed', snap);
     deps.bus.on('shop:changed', snap);
     deps.bus.on('daily:picked', snap);
@@ -64,6 +76,7 @@ export class Publisher {
           player_name: player.name,
           xp: reward.xp,
           gold: reward.gold,
+          dedupe_key: quest.dedupeKey ?? null,
         },
       });
       this.levelUpEvent(player, reward.xp);
@@ -91,8 +104,14 @@ export class Publisher {
     });
   }
 
+  /** Republishes when the local day has changed since the last snapshot, so the stats roll over. */
+  tick(now: Date): void {
+    if (this.lastDay !== null && localDate(now, this.tz) !== this.lastDay) this.publishSnapshot();
+  }
+
   publishSnapshot(): void {
     const now = this.clock.now();
+    this.lastDay = localDate(now, this.tz);
     const players: SnapshotPlayer[] = this.players.list().map((p) => {
       const { level, intoLevel, toNext } = levelForXp(p.xp);
       const equipped = this.items.equipped(p.id);
@@ -127,7 +146,11 @@ export class Publisher {
       minutes: q.minutes,
       templateId: q.templateId,
       createdAt: q.createdAt,
+      dedupeKey: q.dedupeKey ?? null,
+      expiresAt: q.expiresAt ?? null,
     }));
-    this.hub.send({ type: 'snapshot', players, quests, questOfDay: this.questOfDay(now) });
+    const since = new Date(now.getTime() - 8 * 86_400_000).toISOString();
+    const stats = houseStats(this.ledger?.listSince(since) ?? [], now, this.tz);
+    this.hub.send({ type: 'snapshot', players, quests, questOfDay: this.questOfDay(now), stats });
   }
 }

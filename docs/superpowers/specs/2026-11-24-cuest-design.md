@@ -57,7 +57,7 @@ as an open-source project others can install.
      **treat button only**: Cuest never blocks or turns off a device the user turned on
      themselves.
 5. **No shame**
-   - No red "overdue" lists. Missed quests quietly move to a "whenever" pool.
+   - No red "overdue" lists. Missed quests quietly move to a "whenever" pool. Only time-bound quests that automations create (they carry an expiry) can quietly lapse, and only while nobody has started them; a quest someone is working on never disappears.
    - Never lose XP, gold, or levels. (Spending your own gold on something you chose is not losing it; Cuest itself never takes gold away.)
    - Streaks have freezes / rest days, so one missed day doesn't reset them.
    - Reminder wording is always kind.

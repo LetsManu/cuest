@@ -127,6 +127,11 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE quests ADD COLUMN source TEXT;
   `,
+  `
+  ALTER TABLE quests ADD COLUMN dedupe_key TEXT;
+  ALTER TABLE quests ADD COLUMN expires_at TEXT;
+  CREATE UNIQUE INDEX quests_dedupe_key ON quests(dedupe_key) WHERE dedupe_key IS NOT NULL;
+  `,
 ];
 
 export function migrate(db: DatabaseSync): void {

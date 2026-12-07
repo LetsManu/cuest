@@ -5,7 +5,7 @@ blueprint:
     until the laundry is taken care of: tap Done on the reminder, open the
     washer door, or start the next wash. Reminders that fall in quiet hours
     wait for the morning. With Cuest, the first reminder also adds the quest
-    "Hang up the laundry", and Done completes it.
+    "Hang up the laundry", and Done completes it for the person who tapped.
   domain: automation
   source_url: https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/laundry_done_reminder.yaml
   homeassistant:
@@ -110,6 +110,17 @@ blueprint:
           filter:
             integration: cuest
             domain: sensor
+    credit_person:
+      name: Credit person (optional)
+      description: >
+        Who gets the XP when Done completes the quest. Empty = the person
+        whose phone tapped Done (or Cuest's first player when that phone's
+        user is not a person).
+      default: ""
+      selector:
+        entity:
+          filter:
+            domain: person
     wording:
       name: Wording
       description: Texts of the reminders, the Done button and the quest.
@@ -193,13 +204,16 @@ variables:
   quiet_start: !input quiet_start
   quiet_end: !input quiet_end
   cuest_sensor: !input cuest_sensor
+  credit_person: !input credit_person
   appliance_name: !input appliance_name
   title: !input title
   first_message: !input first_message
   repeat_message: !input repeat_message
   quest_title: !input quest_title
   done_button: !input done_button
-  use_cuest: "{{ cuest_sensor != '' and has_value(cuest_sensor) }}"
+  # Cuest steps need a Cuest server and integration with quest keys (they
+  # publish stats_day); with an older one only the plain part runs.
+  use_cuest: "{{ cuest_sensor != '' and has_value(cuest_sensor) and state_attr(cuest_sensor, 'stats_day') is not none }}"
   slug: "{{ this.entity_id.split('.')[1] }}"
   tag: "cuest-laundry-{{ slug }}"
   done_norm: "{{ done_states | map('string') | map('lower') | map('trim') | map('replace', ' ', '_') | list }}"
@@ -237,10 +251,20 @@ actions:
           - condition: template
             value_template: "{{ use_cuest }}"
         then:
+          # The Companion app sends the tap with the phone's user.
+          - variables:
+              tap_user: "{{ trigger.event.context.user_id or '' }}"
           - action: cuest.complete_quest
             continue_on_error: true
-            data:
-              dedupe_key: "{{ quest_prefix }}"
+            # Credit person, else the person whose phone tapped Done, else
+            # (no person key) Cuest's first player.
+            data: &complete_data >-
+              {% set tapper = (states.person | selectattr('attributes.user_id', 'eq', tap_user)
+                 | map(attribute='entity_id') | first | default('')) if tap_user else '' %}
+              {% set p = credit_person or tapper %}
+              {% set d = {'dedupe_key': quest_prefix} %}
+              {% if p %}{% set d = dict(d, person=p) %}{% endif %}
+              {{ d }}
       - stop: The laundry is taken care of.
   - variables:
       # The finish time is the done sensor's last change, so a replay keeps the key.
@@ -319,10 +343,11 @@ actions:
                         {{ use_cuest and wait is defined and wait.trigger is not none
                            and wait.trigger.id == 'tap' }}
                   then:
+                    - variables:
+                        tap_user: "{{ wait.trigger.event.context.user_id or '' }}"
                     - action: cuest.complete_quest
                       continue_on_error: true
-                      data:
-                        dedupe_key: "{{ quest_prefix }}"
+                      data: *complete_data
                 - stop: The laundry is taken care of.
         # Cloud washers report the finish minutes late: a door opened (or
         # opened and closed) or a stop entity set since shortly before the

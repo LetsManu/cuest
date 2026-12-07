@@ -180,9 +180,9 @@ variables:
     {% set q = quest_of_day | string if quest_of_day != '' else (quests | first | default('') | string) %}
     {{ evening_message | replace('{quest}', q) }}
 conditions:
-  # Cuest unavailable or unknown: nothing to say.
+  # Cuest unavailable, unknown or older than these blueprints: nothing to say.
   - condition: template
-    value_template: "{{ cuest_sensor != '' and has_value(cuest_sensor) }}"
+    value_template: "{{ cuest_sensor != '' and has_value(cuest_sensor) and state_attr(cuest_sensor, 'stats_day') is not none }}"
   - condition: template
     value_template: "{{ not quiet }}"
 actions:

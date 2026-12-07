@@ -7,6 +7,11 @@ they can also turn the chore into a Cuest quest. Four are for Cuest only: the
 daily quest nudge and the weekly recap, and the two that finish quests (NFC
 tag, button).
 
+Before you use the Cuest part, update both the Cuest server and the Cuest
+integration (HACS), then check that `sensor.cuest_open_quests` shows a
+`stats_day` attribute (**Developer tools → States**); with an older Cuest the
+blueprints skip their Cuest steps and only do the plain part.
+
 ## How to use a blueprint
 
 1. **Import it.** Click the blue *Import blueprint* button in the blueprint's
@@ -43,7 +48,9 @@ To switch the Cuest part on, pick **Cuest open quests sensor**
 (`sensor.cuest_open_quests`) in the input of that name. Leave it empty and the
 automation never calls Cuest. The blueprints also read this sensor, for
 example to skip a reminder when its quest is already done. In the daily
-quest nudge and the weekly recap this input is required.
+quest nudge and the weekly recap this input is required. While the sensor is
+`unavailable` or has no `stats_day` attribute (an older Cuest server or
+integration), the Cuest steps are skipped.
 
 ### Quiet hours and gentle reminders
 
@@ -66,10 +73,10 @@ in for you.
 
 ### Finishing a quest
 
-The quickest way to finish a chore is the **Done** button on its reminder in
-the Companion app (for example the laundry reminder): one tap ends the
-reminders and, with Cuest, completes the quest. You can also finish quests in
-the Cuest card, with an NFC tag, or with a button (both below).
+The laundry reminder has a **Done** button in the Companion app: one tap ends
+the reminders and, with Cuest, completes the quest. The other reminders have
+no button; finish their quests in the Cuest app or card, with an NFC tag, or
+with a button (both below).
 
 ## Bins: waste pickup reminder
 
@@ -217,7 +224,12 @@ was handled during the night, no quest is added.
 **With Cuest:** the first reminder also adds the quest "Hang up the laundry"
 (5 minutes, 30 XP) with the key `laundry:<done sensor>:<finish time>`. It has
 no end date; if nobody gets to it, it waits in Cuest's whenever pool. Tapping
-Done completes it. The door, the next wash or the stop entity only end the
+Done completes it and credits the person whose phone tapped (the Home
+Assistant user of that phone, linked to a person). Pick **Credit person** to
+always credit one person instead; a phone whose user is not a person credits
+Cuest's first player. Link everyone who may tap Done to a Cuest player first
+(Cuest integration → **Configure** → **People**): a tap from a person who is
+not linked yet ends the reminders but leaves the quest open in Cuest. The door, the next wash or the stop entity only end the
 reminders and leave the quest for you to finish in Cuest.
 
 If you also ticked the washer in Cuest's *Devices found*, both create the same
@@ -238,6 +250,7 @@ notifications, not both. (Cuest only merges the two when the quest title is
 | Phones (optional) | Phones that get the reminders with the Done button. | none |
 | Quiet hours start / end | Reminders wait until the end. | 22:00 / 07:00 |
 | Cuest open quests sensor (optional) | Turns on the Cuest quest. | empty |
+| Credit person (optional) | Who gets the XP when Done completes the quest. | the person who tapped Done |
 | Wording | Appliance name, title, messages, quest title and the Done button label. | English texts |
 
 Example inputs in German (Wording section):
@@ -392,7 +405,8 @@ the morning.
 for 5 minutes" (5 minutes, 10 XP) with the key `airing:<room>:<hour>`, for
 example `airing:schlafzimmer:2026-12-08T09`. It quietly goes away after 6
 hours. When the window has been open long enough while the reminders run,
-the quest completes itself, credited to **Credit person** (or Cuest's first
+the newest airing quest of the room completes itself (also an older one
+Cuest joined by title), credited to **Credit person** (or Cuest's first
 player).
 
 | Input | What it does | Default |
@@ -549,6 +563,13 @@ at most one quest a week. A stuck robot adds "Rescue the robot vacuum"
 ticked the robot vacuum in Cuest's *Devices found*, Cuest suggests its own
 "Rescue the robot vacuum" quest; both share one quest because the title is
 the same. Keep that title in the Wording section for this to work.
+
+**With the device care digest.** The daily digest (below) also sees the
+robot's problem sensors and battery, so you would get "Check Saros 20" or
+"Charge or change the Saros 20 battery" next to "Robot care: Water
+shortage". When you use this blueprint, put the robot's name as it appears in
+its entity IDs (for example `saros_20`) in the digest's **Leave out by
+name**.
 
 | Input | What it does | Default |
 |---|---|---|
@@ -815,7 +836,9 @@ they charge on their own schedule. Some temperature sensors are hot by
 design: 3D-printer nozzles and beds, ovens, saunas, grill and meat probes
 read above 100 °C when in use. Put words of their entity IDs in **Leave out
 by name**, for example `macbook`, `iphone`, `nozzle` or `sauna` (upper or
-lower case does not matter), or pick single entities in **Leave out**.
+lower case does not matter), or pick single entities in **Leave out**. If
+you use the robot vacuum care blueprint, add the robot here too (for example
+`saros_20`), so its needs are not listed twice.
 
 **Light on the house.** The look over all sensors happens once a day inside
 the automation's run, not in a trigger, so it does not keep a Raspberry Pi
@@ -859,7 +882,7 @@ Example inputs in German (Wording section):
 ```yaml
 time: "10:00:00"
 battery_threshold: 20
-exclude_text: [macbook, iphone]
+exclude_text: [macbook, iphone, saros_20]
 title: Geräte-Pflege
 message: "{n} Kleinigkeiten für deine Geräte: {items}."
 message_one: "Eine Kleinigkeit für deine Geräte: {items}."
@@ -899,8 +922,10 @@ only the morning note.
 
 The evening note uses Cuest's numbers for today. Cuest sends fresh numbers
 when the day changes; if the sensor still holds yesterday's, the nudge waits
-for the next evening. If the Cuest sensor is `unavailable` or `unknown`
-(Cuest cannot be reached), nothing is sent. Both notes are skipped in quiet
+for the next evening. Cuest's `CUEST_TZ` must be the same time zone as Home
+Assistant's, or "today" never matches and the evening note never comes. If
+the Cuest sensor is `unavailable` or `unknown` (Cuest cannot be reached), or
+it has no `stats_day` attribute (an older Cuest), nothing is sent. Both notes are skipped in quiet
 hours, and the evening note replaces the morning one on the phone.
 
 | Input | What it does | Default |
@@ -946,8 +971,10 @@ and the recap ends after the XP.
 
 The recap only uses this week's numbers. If Cuest has sent nothing since
 Monday, the sensor still holds last week's, and that week's recap is
-skipped. If the Cuest sensor is `unavailable` or `unknown`, nothing is sent.
-A recap inside quiet hours is skipped.
+skipped. Cuest's `CUEST_TZ` must be the same time zone as Home Assistant's,
+or the weeks never match and no recap comes. If the Cuest sensor is
+`unavailable` or `unknown`, or it has no `stats_day` attribute (an older
+Cuest), nothing is sent. A recap inside quiet hours is skipped.
 
 | Input | What it does | Default |
 |---|---|---|

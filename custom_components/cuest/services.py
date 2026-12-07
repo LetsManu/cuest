@@ -20,6 +20,7 @@ from .const import (
 from .coordinator import CuestData
 
 TITLE_MAX = 120
+DEDUPE_KEY_MAX = 200
 
 
 def _unset_ok(validator: Any) -> vol.Any:
@@ -33,6 +34,14 @@ def _clamp_title(value: Any) -> str:
     if not title:
         raise vol.Invalid("title must not be empty")
     return title
+
+
+def _clamp_key(value: Any) -> str:
+    """Trim and cut to 200 characters (keys embed entity ids, which can be long)."""
+    key = cv.string(value).strip()[:DEDUPE_KEY_MAX].strip()
+    if not key:
+        raise vol.Invalid("dedupe_key must not be empty")
+    return key
 
 
 SERVICE_SCHEMA = vol.Schema(
@@ -50,9 +59,7 @@ ADD_SCHEMA = vol.Schema(
         vol.Optional("minutes", default=5): vol.All(vol.Coerce(int), vol.Range(min=1, max=240)),
         vol.Optional("xp", default=20): vol.All(vol.Coerce(int), vol.Range(min=0, max=200)),
         vol.Optional("energy", default="low"): vol.In(["low", "medium", "high"]),
-        vol.Optional("dedupe_key"): _unset_ok(
-            vol.All(cv.string, str.strip, vol.Length(min=1, max=200))
-        ),
+        vol.Optional("dedupe_key"): _unset_ok(_clamp_key),
         vol.Optional("expires"): _unset_ok(cv.datetime),
     }
 )
@@ -98,6 +105,14 @@ async def _run(call: ServiceCall, action: str) -> None:
 
 async def _add(call: ServiceCall) -> dict[str, Any]:
     data = _data(call.hass)
+    if not data.stats:
+        # A server without stats (before Plan 6) drops dedupeKey and
+        # expiresAt, so every call would make a new quest. Before the first
+        # snapshot we cannot tell yet.
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="server_too_old" if data.snapshot_received else "not_connected",
+        )
     body: dict[str, Any] = {
         "title": call.data["title"],
         "minutes": call.data["minutes"],

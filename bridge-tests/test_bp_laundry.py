@@ -370,6 +370,69 @@ async def test_laundry_done_button_ends_and_completes(blueprints, freezer) -> No
     assert len(calls["complete_quest"]) == 1
 
 
+PREFIX = "laundry:binary_sensor.washer_done:*"
+ADA_USER = "0123456789abcdef0123456789abcd01"
+
+
+def _people(hass) -> None:
+    hass.states.async_set("person.ada", "home", {"user_id": ADA_USER})
+    hass.states.async_set("person.ben", "home", {"user_id": "0123456789abcdef0123456789abcd02"})
+    hass.states.async_set("person.guest", "home", {})  # a person without a login
+
+
+@pytest.mark.parametrize("late", [False, True])
+@pytest.mark.parametrize("user,person", [
+    (ADA_USER, "person.ada"),
+    ("ffffffffffffffffffffffffffffffff", None),  # a user without a person
+    (None, None),
+])
+async def test_laundry_done_tap_credits_the_tapper(
+    blueprints, freezer, caplog, late, user, person
+) -> None:
+    """M1: Done credits the person whose phone tapped it; unknown users leave it to Cuest."""
+    hass = blueprints
+    _people(hass)
+    phone, calls = await _setup(hass, freezer, **({"max_reminders": 1} if late else {}))
+    await _finish(hass, freezer)
+    if late:  # the run is over; the tap starts a new run
+        await at(hass, freezer, "2026-12-08 11:00")
+    await tap_action(hass, phone[0], user_id=user)
+    expected = {"dedupe_key": PREFIX} | ({"person": person} if person else {})
+    assert [c.data for c in calls["complete_quest"]] == [expected]
+    assert len(_clears(phone)) == 1
+    assert not automation_warnings(caplog)
+
+
+@pytest.mark.parametrize("late", [False, True])
+async def test_laundry_credit_person_wins_over_the_tap(blueprints, freezer, late) -> None:
+    hass = blueprints
+    _people(hass)
+    phone, calls = await _setup(
+        hass, freezer, credit_person="person.ben", **({"max_reminders": 1} if late else {}),
+    )
+    await _finish(hass, freezer)
+    if late:
+        await at(hass, freezer, "2026-12-08 11:00")
+    await tap_action(hass, phone[0], user_id=ADA_USER)
+    assert [c.data for c in calls["complete_quest"]] == [
+        {"dedupe_key": PREFIX, "person": "person.ben"}
+    ]
+
+
+async def test_laundry_done_tap_at_night_credits_the_tapper(blueprints, freezer) -> None:
+    """The quiet-hours wait hands the tap on too."""
+    hass = blueprints
+    _people(hass)
+    phone, calls = await _setup(hass, freezer, start="2026-12-08 20:00")
+    await _finish(hass, freezer, "2026-12-08 21:30")
+    await at(hass, freezer, "2026-12-08 22:00")
+    await at(hass, freezer, "2026-12-08 23:00")
+    await tap_action(hass, phone[0], user_id=ADA_USER)
+    assert [c.data for c in calls["complete_quest"]] == [
+        {"dedupe_key": PREFIX, "person": "person.ada"}
+    ]
+
+
 async def test_laundry_done_button_german(blueprints, freezer) -> None:
     hass = blueprints
     phone, calls = await _setup(
@@ -468,6 +531,30 @@ async def test_laundry_cuest_sensor_unavailable(blueprints, freezer) -> None:
     await _finish(hass, freezer)
     assert _messages(phone) == [FIRST]
     assert calls["add_quest"] == []
+
+
+@pytest.mark.parametrize("old", ["bridge", "server"])
+async def test_laundry_older_cuest_runs_plain(blueprints, freezer, caplog, old) -> None:
+    """I1: an older bridge has no `stats_day` (and no add_quest), an older server
+    leaves it None (and would drop the quest key): reminders only, no Cuest calls."""
+    hass = blueprints
+    phone, calls = await _setup(
+        hass, freezer, cuest_kwargs={"unregistered": ("add_quest",)} if old == "bridge" else None,
+    )
+    state = hass.states.get(CUEST_SENSOR)
+    attrs = {k: v for k, v in state.attributes.items() if k not in ("stats_day", "stats_week")}
+    if old == "server":
+        attrs.update(stats_day=None, stats_week=None)
+    hass.states.async_set(CUEST_SENSOR, state.state, attrs)
+    order = record_service_calls(hass)
+    await _finish(hass, freezer)
+    await at(hass, freezer, "2026-12-08 10:30")
+    assert _messages(phone) == [FIRST, REPEAT]
+    await tap_action(hass, phone[1])
+    assert len(_clears(phone)) == 1
+    assert not [c for c in order if c.startswith("cuest.")]
+    assert calls["add_quest"] == [] and calls["complete_quest"] == []
+    assert not automation_warnings(caplog)
 
 
 async def test_laundry_cuest_down(blueprints, freezer, caplog) -> None:

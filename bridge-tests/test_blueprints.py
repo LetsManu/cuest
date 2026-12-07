@@ -384,6 +384,52 @@ def test_order_and_gate_checks_catch_mistakes(actions, rule, order, gate) -> Non
     assert len(gate_problems(steps)) == gate
 
 
+# I1: the one Cuest gate. `stats_day` is missing on a bridge older than Plan 6
+# (no cuest.add_quest yet) and None with an older server (which would drop the
+# quest keys), so Cuest steps are skipped there and only the plain part runs.
+CUEST_GATE = (
+    "cuest_sensor != '' and has_value(cuest_sensor)"
+    " and state_attr(cuest_sensor, 'stats_day') is not none"
+)
+
+
+def cuest_gate_problems(data: dict, text: str) -> list[str]:
+    """Blueprints with a Cuest sensor input that do not use exactly the shared gate."""
+    if "cuest_sensor" not in _inputs(data):
+        return []
+    problems: list[str] = []
+    gates = [_norm(m) for m in re.findall(r"cuest_sensor != ''[^}]*", text) if "has_value" in m]
+    if not gates or any(g != CUEST_GATE for g in gates):
+        problems.append(f"gate is not the shared Cuest gate: {gates}")
+    auto = _automation(data)
+    if any(s.cuest for s in run_steps(auto)):
+        use = _norm(auto.get("variables", {}).get("use_cuest"))
+        if use != "{{ " + CUEST_GATE + " }}":
+            problems.append(f"use_cuest is not the shared Cuest gate: {use}")
+    return problems
+
+
+@pytest.mark.parametrize("file", FILES)
+def test_cuest_gate_is_shared(file: str) -> None:
+    assert cuest_gate_problems(_load(file), (BLUEPRINT_DIR / file).read_text()) == []
+
+
+def test_cuest_gate_check_catches_mistakes() -> None:
+    inputs = {"cuest_sensor": {"name": "n", "description": "d", "selector": {"entity": {}},
+                               "default": ""}}
+    gated = {"if": [{"condition": "template", "value_template": "{{ use_cuest }}"}], "then": [ADD]}
+
+    def bp(use: str) -> tuple[dict, str]:
+        data = {"blueprint": {"input": inputs}, "variables": {"use_cuest": use}, "actions": [gated]}
+        return data, json.dumps(data)
+
+    assert cuest_gate_problems(*bp("{{ " + CUEST_GATE + " }}")) == []
+    old = "{{ cuest_sensor != '' and has_value(cuest_sensor) }}"
+    assert len(cuest_gate_problems(*bp(old))) == 2
+    no_cuest = {"blueprint": {"input": {}}, "actions": []}
+    assert cuest_gate_problems(no_cuest, json.dumps(no_cuest)) == []
+
+
 def test_automation_conditions_gate_cuest_steps() -> None:
     steps = run_steps({"conditions": [{"condition": "template",
                                        "value_template": "{{ cuest_sensor != '' }}"}],

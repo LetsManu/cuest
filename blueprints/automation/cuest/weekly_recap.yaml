@@ -166,9 +166,9 @@ variables:
 conditions:
   - condition: time
     weekday: !input weekday
-  # Cuest unavailable or unknown: nothing to say.
+  # Cuest unavailable, unknown or older than these blueprints: nothing to say.
   - condition: template
-    value_template: "{{ cuest_sensor != '' and has_value(cuest_sensor) }}"
+    value_template: "{{ cuest_sensor != '' and has_value(cuest_sensor) and state_attr(cuest_sensor, 'stats_day') is not none }}"
   # Only this week's numbers: the sensor may still hold last week's when
   # Cuest has published nothing since Monday.
   - condition: template

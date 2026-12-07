@@ -23,7 +23,7 @@
 - Local only: no cloud services and no internet calls added by Cuest. Notifications use the Companion app `notify.mobile_app_*` services.
 - Pi load: no template **trigger** iterates `states` / `states.<domain>`. Whole-house scans (device care) run only inside the actions of a once-a-day time-triggered run.
 - Blueprints are generic: no literal entity id or device id anywhere (only `!input` values or templates). Name starts with `"Cuest - "`. `source_url: https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/<file>`. `homeassistant: min_version: "2024.10.0"`. New-style keys only: `triggers:` / `conditions:` / `actions:`, `trigger:` / `action:`. Every input has `name`, `description` and `selector`. Optional inputs have `default`.
-- Cuest gate: Cuest steps run only when `use_cuest` is true, i.e. `{{ cuest_sensor != '' and has_value(cuest_sensor) }}`. Every `action: cuest.*` step carries `continue_on_error: true`, so an unreachable Cuest never stops the plain-HA part.
+- Cuest gate: Cuest steps run only when `use_cuest` is true, i.e. `{{ cuest_sensor != '' and has_value(cuest_sensor) and state_attr(cuest_sensor, 'stats_day') is not none }}` (final review I1: `stats_day` is missing with an older bridge and `None` with an older server, so the Cuest steps are skipped there; the same text in every blueprint with a `cuest_sensor` input, checked by `test_cuest_gate_is_shared`). Every `action: cuest.*` step carries `continue_on_error: true`, so an unreachable Cuest never stops the plain-HA part.
 - Phone service from a device: `notify.mobile_app_{{ device_attr(d, 'name') | slugify }}` inside `repeat: for_each: "{{ notify_devices }}"`. Notifications of one blueprint run share `data.tag` and are cleared with `message: clear_notification` when the reminder ends.
 - Wording inputs: each notification text and quest title is an input in a collapsed section `wording` (default = the Copy table), and placeholders like `{room}` are filled with Jinja `replace`. Docs show German examples.
 - Server, bridge and protocol changes are additive. Snapshot readers ignore unknown keys. Existing API behaviour without the new fields is unchanged.
@@ -38,10 +38,10 @@
 | `minutes` | int 1–240 | 5 |
 | `xp` | int 0–200 | 20 |
 | `energy` | `low` \| `medium` \| `high` | `low` |
-| `dedupe_key` | string 1–200 | none |
+| `dedupe_key` | string, stripped, cut to 200 (final review M5: clamped, never rejected) | none |
 | `expires` | datetime; naive = HA local time zone; must be in the future (else `ServiceValidationError` key `expires_in_past`) | none |
 
-Response (`SupportsResponse.OPTIONAL`): `{ "quest_id": str, "title": str, "created": bool }`. Server 201 → `created: true`; 200 → `false`; 400 → `ServiceValidationError` key `invalid_quest`; other ≥ 400 → `HomeAssistantError` key `action_failed`; transport → `not_connected`.
+Response (`SupportsResponse.OPTIONAL`): `{ "quest_id": str, "title": str, "created": bool }`. Server 201 → `created: true`; 200 → `false`; 400 → `ServiceValidationError` key `invalid_quest`; other ≥ 400 → `HomeAssistantError` key `action_failed`; transport → `not_connected`. Before the request: a last snapshot without `stats` (a server older than this plan) → `HomeAssistantError` key `server_too_old`; no snapshot yet → `not_connected` (final review I1).
 `complete_quest` / `start_quest` gain optional `dedupe_key`: an exact match, or a prefix when it ends in `*` (`waste:*`). Either way the newest live quest (by `createdAt`) wins.
 
 **Server API and rules**
@@ -81,7 +81,7 @@ Quiet test (variables block):
 
 | # | File | Trigger / key defaults | Cuest quest (title · min · XP · energy · key · expires) |
 |---|---|---|---|
-| 1 | `waste_pickup_reminder.yaml` | `calendar` (calendar entity, required); `include_types` (text list, empty = all summaries); `evening_time` `"18:00:00"`; `morning_reminder` false, `morning_time` `"06:30:00"`; `keep_days` 2 (0–7); `and_word` `"and"` | "Carry out {types}" · 5 · 15 · low · `waste:{calendar}:{pickup YYYY-MM-DD}` · local midnight that starts day pickup + `keep_days` + 1 |
+| 1 | `waste_pickup_reminder.yaml` | `calendar` (calendar entity, required); `include_types` (text list, empty = all summaries); `evening_time` `"18:00:00"`; `morning_reminder` false, `morning_time` `"07:30:00"` (F4; was 06:30, inside the default quiet hours); `keep_days` 2 (0–7); `and_word` `"and"` | "Carry out {types}" · 5 · 15 · low · `waste:{calendar}:{pickup YYYY-MM-DD}` · local midnight that starts day pickup + `keep_days` + 1 |
 | 2 | `laundry_done_reminder.yaml` | `done_entity` (sensor/binary_sensor); `done_states` `["on","end","finished","complete","ende","fertig"]` (normalised `lower`, spaces → `_`); `stop_entity` + `stop_states` optional; `door_sensor` optional; `repeat_minutes` 30; `max_reminders` 3; `appliance_name` `"washer"` | "Hang up the laundry" · 5 · 30 · low · `laundry:{done_entity}:{finish time %Y-%m-%dT%H:%M}` · none (Cuest's whenever pool) |
 | 3 | `window_open_pause_heating.yaml` | `windows` (binary_sensor, multiple); `climates` (multiple); `room_name`; `open_delay` 1 min; `close_delay` 30 s; `pause_mode` `off` \| `frost` (default `off`); `frost_temperature` 7; `fallback_hvac_mode` `heat`; `fallback_temperature` 20; `still_open_notify_after` 0 min (0 = never); `recover_hours` 6 | none |
 | 4 | `airing_reminder.yaml` | `room_name`; `humidity_sensor` (required); `humidity_threshold` 65; `co2_sensor` optional, `co2_threshold` 1200; `windows` optional; `airing_minutes` 5; `repeat_minutes` 45; `max_reminders` 2; `min_hours_between` 6; trigger holds 10 min | "Air the {room} for 5 minutes" · 5 · 10 · low · `airing:{room slug}:{%Y-%m-%dT%H}` · now + 6 h; auto-completes after a window is open ≥ `airing_minutes` |
@@ -385,7 +385,11 @@ Order: server first, then safety, then what the house already has, then the part
 
 **1. Cuest server and integration: done**
 - The server runs from the Portainer stack (`docs/install-home-assistant.md` Part 1), the *Cuest* integration is installed from HACS and set up, and the old jsDelivr card resource is removed.
-- Still to check after the merge: update the integration from HACS and restart, so the new `cuest.add_quest` action and the sensor attributes are there. In Configure → People, **do not tick the washer** in *Devices found* (the laundry blueprint handles it); tick the robot vacuum once the Saros is set up.
+- After the merge, before importing any blueprint, update both sides (`docs/install-home-assistant.md` "House automations"):
+  1. Server: wait until the *Publish server image* run for the merge commit has finished, then in Portainer open the `cuest` stack and **Pull and redeploy** with re-pulling the image. A GitOps poll may already have redeployed the merge commit with the old `:latest` image, so do this once by hand.
+  2. Integration: update *Cuest* from HACS and restart Home Assistant, so the new `cuest.add_quest` action and the sensor attributes are there.
+  3. Check: in Developer tools → States, `sensor.cuest_open_quests` shows `stats_day` (today's date), `stats_week` and `quest_keys`. Without `stats_day` the blueprints skip every Cuest step (only the plain part runs), and `cuest.add_quest` refuses with "server too old" while the server is the older one.
+- In Configure → People, **do not tick the washer** in *Devices found* (the laundry blueprint handles it); tick the robot vacuum once the Saros is set up.
 
 **2. Waste calendar: done**
 - Local Calendar `calendar.muell`, imported from one `.ics` file built from the municipality's PDFs (all-day events with summaries `Restmüll`, `Biotonne`, `Papiertonne`, `Gelber Sack`).
@@ -409,7 +413,7 @@ Order: server first, then safety, then what the house already has, then the part
 - **Wednesday, window contacts (4 rooms):** `window_open_pause_heating` for each room that has a thermostat. Wohnzimmer: `climate.0x54ef4410009a9a50` + `climate.0x54ef4410009a9abc`; Küche: `climate.0x54ef441000a5b789`; Büro: `climate.thermostat_buero`. Pick them by name after the re-pairing/renaming, because the ids will change. In a room where a thermostat is sometimes switched off by hand, `pause_mode: frost` is the safer choice: only thermostats at the frost temperature count as resting, so restart recovery never switches a hand-off thermostat on. Then add the contacts to *Leaving home* `windows` (and later to the airing automations' `windows`). The thermostats' own window detection (`switch.*_window_detection`) can stay on.
 - **Temperature/humidity sensors (ordered):** there is no humidity sensor in the house yet, so no airing automation is set up now. When the sensors arrive: one `airing_reminder` per room with its new humidity sensor (threshold 65 %). No CO2 sensors in the house, so leave `co2_sensor` empty.
 - **Washer door contact (optional, later):** if a Zigbee contact goes on the washer door, set it as the laundry automation's `door_sensor`; opening the door then also ends the reminders.
-- **Roborock Saros 20 Sonic:** add the core *Roborock* integration, then `vacuum_when_away` (`persons: person.<you>`, `weekend_start 10:00`) and `vacuum_care` with its water-tank/mop/dock binary sensors and brush/filter time-left sensors. Remove the old MONSGA entities from dashboards and automations.
+- **Roborock Saros 20 Sonic:** add the core *Roborock* integration, then `vacuum_when_away` (`persons: person.<you>`, `weekend_start 10:00`) and `vacuum_care` with its water-tank/mop/dock binary sensors and brush/filter time-left sensors. Add the robot's entity-id name (for example `saros_20`) to the device care digest's `exclude_text`, so its problem sensors and battery are not listed there a second time. Remove the old MONSGA entities from dashboards and automations.
 
 ## Open questions for the owner
 

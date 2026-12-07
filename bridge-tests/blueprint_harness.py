@@ -21,6 +21,7 @@ from homeassistant.components.calendar import CalendarEntity, CalendarEvent
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_CALL_SERVICE, EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import (
+    Context,
     CoreState,
     Event,
     HomeAssistant,
@@ -95,6 +96,7 @@ EXAMPLES: dict[str, dict[str, dict]] = {
             "repeat_message": "Die Wäsche wartet noch. Schon 2 Minuten zählen.",
             "quest_title": "Wäsche aufhängen",
             "done_button": "Erledigt",
+            "credit_person": "person.you",
         },
     },
     "window_open_pause_heating.yaml": {
@@ -459,16 +461,19 @@ def _phone_device(hass: HomeAssistant, name: str, state: ConfigEntryState) -> st
     return device.id
 
 
-async def tap_action(hass: HomeAssistant, call: ServiceCall, title: str = "Done") -> str:
+async def tap_action(
+    hass: HomeAssistant, call: ServiceCall, title: str = "Done", user_id: str | None = None
+) -> str:
     """Tap the actionable notification button `title` of a sent notification.
 
-    Fires `mobile_app_notification_action` the way the Companion app does and
+    Fires `mobile_app_notification_action` the way the Companion app does
+    (its context carries the phone's Home Assistant user, `user_id`) and
     returns the action id. Fails when the notification has no such button.
     """
     buttons = call.data.get("data", {}).get("actions", [])
     action = next((b["action"] for b in buttons if b.get("title") == title), None)
     assert action, f"no {title!r} button in {buttons}"
-    hass.bus.async_fire(NOTIFY_ACTION_EVENT, {"action": action})
+    hass.bus.async_fire(NOTIFY_ACTION_EVENT, {"action": action}, context=Context(user_id=user_id))
     await settle(hass)
     return action
 

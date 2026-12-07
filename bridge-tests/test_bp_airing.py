@@ -27,6 +27,9 @@ HUM = "sensor.bedroom_humidity"
 CO2 = "sensor.bedroom_co2"
 WIN = "binary_sensor.bedroom_window"
 KEY = "airing:schlafzimmer:2026-12-08T09"
+# M4: airing completes the newest live airing quest of the room, also an
+# older one the server joined by title (it keeps its own key).
+PREFIX = "airing:schlafzimmer:*"
 FIRST = "The Schlafzimmer air is a bit heavy (68 %). 5 minutes with the window open helps."
 REPEAT = "Fresh air for the Schlafzimmer whenever it suits you."
 TAG = "cuest-airing-t"
@@ -100,7 +103,7 @@ async def test_airing_reminds_and_autocompletes(blueprints, freezer, caplog) -> 
     await at(hass, freezer, "2026-12-08 09:14")
     assert calls["complete_quest"] == []
     await at(hass, freezer, "2026-12-08 09:15")
-    assert [c.data for c in calls["complete_quest"]] == [{"dedupe_key": KEY}]
+    assert [c.data for c in calls["complete_quest"]] == [{"dedupe_key": PREFIX}]
     assert _clears(phone) == [{"message": "clear_notification", "data": {"tag": TAG}}]
     await at(hass, freezer, "2026-12-08 10:30")
     assert _messages(phone) == [FIRST]
@@ -129,7 +132,7 @@ async def test_airing_window_opened_just_before_a_repeat_counts(blueprints, free
     await _set(hass, freezer, "2026-12-08 09:42", WIN, "on")
     await at(hass, freezer, "2026-12-08 09:45")
     await at(hass, freezer, "2026-12-08 09:47")
-    assert [c.data for c in calls["complete_quest"]] == [{"dedupe_key": KEY}]
+    assert [c.data for c in calls["complete_quest"]] == [{"dedupe_key": PREFIX}]
     assert len(_clears(phone)) == 1
 
 
@@ -327,7 +330,7 @@ async def test_airing_german_wording_and_person(blueprints, freezer) -> None:
     await _set(hass, freezer, "2026-12-08 09:10", WIN, "on")
     await at(hass, freezer, "2026-12-08 09:15")
     assert [c.data for c in calls["complete_quest"]] == [
-        {"dedupe_key": "airing:wohnzimmer_sud:2026-12-08T09", "person": "person.you"}
+        {"dedupe_key": "airing:wohnzimmer_sud:*", "person": "person.you"}
     ]
 
 

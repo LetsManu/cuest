@@ -26,6 +26,7 @@ class CuestData:
         self.client = client
         self.snapshot: dict[str, Any] = {"players": [], "quests": []}
         self.stats: dict[str, Any] = {}
+        self.snapshot_received = False
         self.quest_of_day_id: str | None = None
         self._listeners: list[Callable[[], None]] = []
 
@@ -64,6 +65,7 @@ class CuestData:
         }
         stats = msg.get("stats")
         self.stats = stats if isinstance(stats, dict) else {}
+        self.snapshot_received = True
         qod = msg.get("questOfDay")
         self.quest_of_day_id = qod if isinstance(qod, str) else None
         for listener in list(self._listeners):

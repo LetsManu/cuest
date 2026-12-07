@@ -294,6 +294,26 @@ turn the chore into a quest. The daily quest nudge and the weekly recap send
 notes about your Cuest quests. How to import them and what each one does:
 [House automations](automations.md).
 
+Before you import them, bring Cuest up to date on both sides:
+
+1. **Update the server.** Wait until GitHub's *Publish server image* run for
+   the new version has finished. With Portainer (Option A), open the `cuest`
+   stack, click **Pull and redeploy** and turn on re-pulling the image in the
+   dialog. (A GitOps poll can redeploy before the new image is published, so
+   do this once after the publish run, even with GitOps updates on.) With
+   Option B, pull the image again and restart the project; with Option C,
+   get the new files and run `docker compose up -d --build`.
+2. **Update the integration.** In **HACS**, open **Cuest**, download the
+   update, then restart Home Assistant.
+3. **Check.** In **Developer tools → States**, open
+   `sensor.cuest_open_quests`. It should show a `stats_day` attribute (with
+   today's date). If it does not, the server or the integration is still the
+   older version, and the blueprints skip their Cuest steps until both are
+   updated.
+
+Cuest's time zone (`CUEST_TZ`) must be the same as Home Assistant's, or the
+daily quest nudge and the weekly recap stay quiet.
+
 ## Optional: finish a quest with an NFC tag
 
 Stick an NFC tag on, for example, the dishwasher. Scan it once with the Home

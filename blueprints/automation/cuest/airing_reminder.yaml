@@ -231,7 +231,9 @@ variables:
   first_message: !input first_message
   repeat_message: !input repeat_message
   quest_title: !input quest_title
-  use_cuest: "{{ cuest_sensor != '' and has_value(cuest_sensor) }}"
+  # Cuest steps need a Cuest server and integration with quest keys (they
+  # publish stats_day); with an older one only the plain part runs.
+  use_cuest: "{{ cuest_sensor != '' and has_value(cuest_sensor) and state_attr(cuest_sensor, 'stats_day') is not none }}"
   tag: "cuest-airing-{{ this.entity_id.split('.')[1] }}"
   # The reading that fired: its sensor, threshold and the "fresh again" level.
   sensor: "{{ co2_sensor if trigger.id == 'co2' else humidity_sensor }}"
@@ -259,8 +261,12 @@ variables:
     {% set t = (quest_title or '') | string | replace('{room}', room_name) | trim %}
     {% if t == '' %}{% set t = 'Air the ' ~ room_name ~ ' for 5 minutes' %}{% endif %}
     {{ t[:120] | trim }}
+  # Airing completes the newest airing quest of this room: the server may
+  # have joined an older one by title, which keeps its own key. The trailing
+  # ":" keeps "bad" from matching "bad_2".
+  quest_prefix: "airing:{{ room_name | slugify }}:*"
   complete_data: >-
-    {% set d = {'dedupe_key': run_key} %}
+    {% set d = {'dedupe_key': quest_prefix} %}
     {% if credit_person %}{% set d = dict(d, person=credit_person) %}{% endif %}
     {{ d }}
 conditions:

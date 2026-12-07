@@ -175,7 +175,9 @@ variables:
   morning_title: !input morning_title
   morning_message: !input morning_message
   quest_title: !input quest_title
-  use_cuest: "{{ cuest_sensor != '' and has_value(cuest_sensor) }}"
+  # Cuest steps need a Cuest server and integration with quest keys (they
+  # publish stats_day); with an older one only the plain part runs.
+  use_cuest: "{{ cuest_sensor != '' and has_value(cuest_sensor) and state_attr(cuest_sensor, 'stats_day') is not none }}"
   # Evening: tomorrow's pickup. Morning: today's.
   days_ahead: "{{ 1 if trigger.id == 'evening' else 0 }}"
   pickup_start: "{{ (today_at('00:00') + timedelta(days=days_ahead)).isoformat() }}"

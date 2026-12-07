@@ -168,7 +168,9 @@ variables:
   stuck_message: !input stuck_message
   quest_title: !input quest_title
   stuck_quest_title: !input stuck_quest_title
-  use_cuest: "{{ cuest_sensor != '' and has_value(cuest_sensor) }}"
+  # Cuest steps need a Cuest server and integration with quest keys (they
+  # publish stats_day); with an older one only the plain part runs.
+  use_cuest: "{{ cuest_sensor != '' and has_value(cuest_sensor) and state_attr(cuest_sensor, 'stats_day') is not none }}"
   entity: "{{ trigger.entity_id }}"
   stuck: "{{ trigger.id == 'stuck' }}"
   # The sensor's name without its device's name: "Robo Water shortage" on

@@ -144,6 +144,9 @@
     },
     "expires_in_past": {
       "message": "The end time is already over. Pick a time in the future."
+    },
+    "server_too_old": {
+      "message": "This Cuest server is older than the Cuest integration. Update the Cuest server, then try again."
     }
   },
   "services": {

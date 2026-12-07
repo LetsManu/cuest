@@ -195,7 +195,9 @@ variables:
   title: !input title
   message: !input message
   quest_title: !input quest_title
-  use_cuest: "{{ cuest_sensor != '' and has_value(cuest_sensor) }}"
+  # Cuest steps need a Cuest server and integration with quest keys (they
+  # publish stats_day); with an older one only the plain part runs.
+  use_cuest: "{{ cuest_sensor != '' and has_value(cuest_sensor) and state_attr(cuest_sensor, 'stats_day') is not none }}"
   quiet: >-
     {% set n = now().strftime('%H:%M:%S') %}
     {{ (quiet_start < quiet_end and quiet_start <= n < quiet_end)

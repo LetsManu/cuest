@@ -14,6 +14,7 @@ from .const import DOMAIN, EVENT_LEVEL_UP, EVENT_QUEST_DONE, EVENT_QUEST_OPENED
 
 _LOGGER = logging.getLogger(__name__)
 
+LIVE_STATUSES = ("open", "active", "whenever")
 KNOWN_EVENTS = frozenset({EVENT_QUEST_OPENED, EVENT_QUEST_DONE, EVENT_LEVEL_UP})
 
 
@@ -24,6 +25,9 @@ class CuestData:
         self.hass = hass
         self.client = client
         self.snapshot: dict[str, Any] = {"players": [], "quests": []}
+        self.stats: dict[str, Any] = {}
+        self.snapshot_received = False
+        self.quest_of_day_id: str | None = None
         self._listeners: list[Callable[[], None]] = []
 
     def async_start(self) -> None:
@@ -59,6 +63,11 @@ class CuestData:
             "players": players if isinstance(players, list) else [],
             "quests": quests if isinstance(quests, list) else [],
         }
+        stats = msg.get("stats")
+        self.stats = stats if isinstance(stats, dict) else {}
+        self.snapshot_received = True
+        qod = msg.get("questOfDay")
+        self.quest_of_day_id = qod if isinstance(qod, str) else None
         for listener in list(self._listeners):
             try:
                 listener()
@@ -108,6 +117,22 @@ class CuestData:
         ]
         return max(matches, key=lambda q: q.get("createdAt") or "", default=None)
 
+    def quest_by_key(self, key: str) -> dict[str, Any] | None:
+        """Newest live quest by dedupe key: exact, or a prefix when key ends in ``*``."""
+        keyed = [q for q in self.live_quests if q.get("dedupeKey")]
+        if key.endswith("*"):
+            prefix = key[:-1]
+            if not prefix:
+                return None
+            matches = [q for q in keyed if q["dedupeKey"].startswith(prefix)]
+        else:
+            matches = [q for q in keyed if q["dedupeKey"] == key]
+        return max(matches, key=lambda q: q.get("createdAt") or "", default=None)
+
+    @property
+    def live_quests(self) -> list[dict[str, Any]]:
+        return [q for q in self.quests if q.get("status") in LIVE_STATUSES]
+
     def find_quest(self, quest_id: str) -> dict[str, Any] | None:
         return next((q for q in self.quests if q.get("id") == quest_id), None)
 
@@ -115,12 +140,19 @@ class CuestData:
         self, action: str, quest_id: str, player_id: str
     ) -> int:
         """Call the done/start API. Returns the HTTP status; raises on transport errors."""
+        status, _ = await self._api(
+            "POST", f"/api/quests/{quest_id}/{action}", {"playerId": player_id}
+        )
+        return status
+
+    async def async_add_quest(self, body: dict[str, Any]) -> tuple[int, Any]:
+        """POST a new quest. Returns (status, body); raises on transport errors."""
+        return await self._api("POST", "/api/quests", body)
+
+    async def _api(self, method: str, path: str, body: dict[str, Any]) -> tuple[int, Any]:
         try:
-            status, _ = await self.client.api(
-                "POST", f"/api/quests/{quest_id}/{action}", {"playerId": player_id}
-            )
+            return await self.client.api(method, path, body)
         except (CuestNotConnected, TimeoutError) as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="not_connected"
             ) from err
-        return status

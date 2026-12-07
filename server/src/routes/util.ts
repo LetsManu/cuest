@@ -25,6 +25,7 @@ export function sendQuestError(e: unknown, reply: FastifyReply): FastifyReply {
   if (!(e instanceof QuestError)) throw e;
   if (e.code === 'already_claimed') return reply.code(409).send({ error: e.code, message: copy.alreadyClaimed });
   if (e.code === 'already_done') return reply.code(409).send({ error: e.code, message: copy.alreadyDone });
+  if (e.code === 'expired') return reply.code(409).send({ error: e.code, message: copy.expired });
   return reply.code(404).send({ error: e.code, message: copy.notFound });
 }
 

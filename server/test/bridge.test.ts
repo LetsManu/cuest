@@ -389,7 +389,7 @@ describe('bridge protocol extensions', () => {
 
   it('send returns false when no bridge', async () => {
     await setup();
-    expect(hub.send({ type: 'snapshot', players: [], quests: [], questOfDay: null })).toBe(false);
+    expect(hub.send({ type: 'snapshot', players: [], quests: [], questOfDay: null, stats: { day: '2026-01-01', doneToday: 0, week: '2026-W01', doneWeek: 0, xpWeek: 0 } })).toBe(false);
   });
 
   it('send delivers to the active bridge and onAuthenticated fires', async () => {

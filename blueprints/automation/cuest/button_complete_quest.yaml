@@ -1,0 +1,76 @@
+blueprint:
+  name: Cuest - complete a quest with a button
+  description: >
+    Press a button to mark a Cuest quest as done: a button helper on a
+    dashboard, a button entity, or a wireless switch that shows up as an event
+    entity. The quest is found by its key if you set one, else by its title.
+    The quest is credited to the person you pick, or to the first Cuest player.
+  domain: automation
+  source_url: https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/button_complete_quest.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    button:
+      name: Button
+      description: A button helper (input_button), a button entity, or an event entity of a wireless switch.
+      selector:
+        entity:
+          filter:
+            - domain: input_button
+            - domain: button
+            - domain: event
+    quest_title:
+      name: Quest title
+      description: >
+        The title of the quest to complete, for example "Empty the dishwasher".
+        Used when no quest key is set.
+      default: ""
+      selector:
+        text:
+    quest_key:
+      name: Quest key (optional)
+      description: >
+        The key a Cuest house automation gave its quest. End it with * to match
+        any quest starting with it, for example "waste:*" for the bins or
+        "laundry:*" for the laundry. When set, it is used instead of the title.
+      default: ""
+      selector:
+        text:
+    credit_person:
+      name: Credit to (optional)
+      description: The person who gets the XP. Leave empty for the first Cuest player.
+      default: ""
+      selector:
+        entity:
+          filter:
+            domain: person
+mode: single
+max_exceeded: silent
+triggers:
+  # to: null = every new state, but not attribute-only changes.
+  - trigger: state
+    entity_id: !input button
+    to: ~
+variables:
+  quest_title: !input quest_title
+  quest_key: !input quest_key
+  credit_person: !input credit_person
+  quest_data: >-
+    {% set key = quest_key | string | trim %}
+    {% set d = {'dedupe_key': key} if key else {'template_title': quest_title | string | trim} %}
+    {% if credit_person %}{% set d = dict(d, person=credit_person) %}{% endif %}
+    {{ d }}
+conditions:
+  # A press changes the state to a new timestamp. Coming back after a restart
+  # or reload (from nothing or from unavailable) is not a press.
+  - condition: template
+    value_template: >-
+      {{ trigger.from_state is not none
+         and trigger.from_state.state != 'unavailable'
+         and trigger.to_state.state not in ['unavailable', 'unknown'] }}
+  - condition: template
+    value_template: "{{ (quest_key | string | trim) != '' or (quest_title | string | trim) != '' }}"
+actions:
+  - action: cuest.complete_quest
+    continue_on_error: true
+    data: "{{ quest_data }}"

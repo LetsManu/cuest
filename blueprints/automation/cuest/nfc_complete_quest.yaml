@@ -1,27 +1,63 @@
 blueprint:
   name: Cuest - complete a quest with an NFC tag
   description: >
-    Scan an NFC tag (for example on the washing machine) to mark a Cuest quest
-    as done. The quest is found by its title. Automations do not carry a user,
-    so the quest is credited to the first Cuest player.
+    Scan an NFC tag (for example on the washing machine or by the bins) to mark
+    a Cuest quest as done. The quest is found by its key if you set one, else
+    by its title. Automations do not know who scanned the tag, so the quest is
+    credited to the person you pick, or to the first Cuest player.
   domain: automation
   source_url: https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/nfc_complete_quest.yaml
+  homeassistant:
+    min_version: "2024.10.0"
   input:
     tag:
       name: NFC tag
-      description: The tag to listen for. Scan it once with the Home Assistant app first, then pick it here.
+      description: The tag to listen for. Scan it once with the Home Assistant app first, then enter its ID here.
       selector:
         text:
     quest_title:
       name: Quest title
-      description: The title of the quest to complete, for example "Empty the dishwasher".
+      description: >
+        The title of the quest to complete, for example "Empty the dishwasher".
+        Used when no quest key is set.
+      default: ""
       selector:
         text:
+    quest_key:
+      name: Quest key (optional)
+      description: >
+        The key a Cuest house automation gave its quest. End it with * to match
+        any quest starting with it, for example "waste:*" for the bins or
+        "laundry:*" for the laundry. When set, it is used instead of the title.
+      default: ""
+      selector:
+        text:
+    credit_person:
+      name: Credit to (optional)
+      description: The person who gets the XP. Leave empty for the first Cuest player.
+      default: ""
+      selector:
+        entity:
+          filter:
+            domain: person
 mode: single
+max_exceeded: silent
 triggers:
   - trigger: tag
     tag_id: !input tag
+variables:
+  quest_title: !input quest_title
+  quest_key: !input quest_key
+  credit_person: !input credit_person
+  quest_data: >-
+    {% set key = quest_key | string | trim %}
+    {% set d = {'dedupe_key': key} if key else {'template_title': quest_title | string | trim} %}
+    {% if credit_person %}{% set d = dict(d, person=credit_person) %}{% endif %}
+    {{ d }}
+conditions:
+  - condition: template
+    value_template: "{{ (quest_key | string | trim) != '' or (quest_title | string | trim) != '' }}"
 actions:
   - action: cuest.complete_quest
-    data:
-      template_title: !input quest_title
+    continue_on_error: true
+    data: "{{ quest_data }}"

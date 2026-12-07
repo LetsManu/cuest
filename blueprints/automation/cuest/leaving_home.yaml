@@ -1,0 +1,160 @@
+blueprint:
+  name: Cuest - leaving home
+  description: >
+    When everyone has been away for a few minutes, this turns the lights off
+    (and other things you pick, like the coffee machine or the TV). If a
+    window is still open, your phone tells you which one. It runs at any
+    hour: you just left, so you want to know.
+  domain: automation
+  source_url: https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/leaving_home.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    persons:
+      name: People
+      description: Everyone who lives here. The automation runs when none of them is home.
+      selector:
+        entity:
+          filter:
+            domain: person
+          multiple: true
+    away_delay:
+      name: Away for
+      description: How long everyone must be away first.
+      default:
+        hours: 0
+        minutes: 5
+        seconds: 0
+      selector:
+        duration:
+    lights:
+      name: Lights
+      description: Lights (or light groups) to turn off.
+      selector:
+        entity:
+          filter:
+            domain: light
+          multiple: true
+    also_off:
+      name: Also turn off (optional)
+      description: Switches and media players to turn off as well.
+      default: []
+      selector:
+        entity:
+          filter:
+            - domain: switch
+            - domain: media_player
+          multiple: true
+    windows:
+      name: Windows (optional)
+      description: Window and door contact sensors. Any that are open are named in the message.
+      default: []
+      selector:
+        entity:
+          filter:
+            domain: binary_sensor
+          multiple: true
+    notify_devices:
+      name: Phones (optional)
+      description: >
+        Phones with the Home Assistant Companion app that hear about open
+        windows. There is no message when all windows are closed.
+      default: []
+      selector:
+        device:
+          integration: mobile_app
+          multiple: true
+    wording:
+      name: Wording
+      description: Texts of the message.
+      collapsed: true
+      input:
+        title:
+          name: Title
+          description: Title of the message.
+          default: Everyone left
+          selector:
+            text:
+        message:
+          name: Message
+          description: Text of the message. {windows} = the names of the open windows.
+          default: "Lights are off. Still open: {windows}."
+          selector:
+            text:
+        and_word:
+          name: Word for "and"
+          description: Joins the last two names, as in "Kitchen, Bath and Hall".
+          default: and
+          selector:
+            text:
+mode: single
+max_exceeded: silent
+trigger_variables:
+  persons: !input persons
+triggers:
+  # Nobody home: every person has a known state that is not `home` (a zone
+  # like "Work" counts as away, `unknown` does not).
+  - trigger: template
+    value_template: >-
+      {{ persons | count > 0
+         and persons | select('is_state', 'home') | list | count == 0
+         and persons | select('has_value') | list | count == persons | count }}
+    for: !input away_delay
+variables:
+  also_off: !input also_off
+  windows: !input windows
+  notify_devices: !input notify_devices
+  # Phones whose Companion app is set up and loaded. An old or removed phone
+  # has no notify service, and calling it would stop the run.
+  phones: >-
+    {% set ns = namespace(ok=[]) %}
+    {% for d in notify_devices %}
+      {% for e in device_attr(d, 'config_entries') or [] if d not in ns.ok
+         and config_entry_attr(e, 'domain') == 'mobile_app'
+         and config_entry_attr(e, 'state').value == 'loaded' %}
+        {% set ns.ok = ns.ok + [d] %}
+      {% endfor %}
+    {% endfor %}
+    {{ ns.ok }}
+  title: !input title
+  message: !input message
+  and_word: !input and_word
+  tag: "cuest-leaving-{{ this.entity_id.split('.')[1] }}"
+actions:
+  # A light or switch that does not answer must not stop the window message.
+  - action: light.turn_off
+    continue_on_error: true
+    target:
+      entity_id: !input lights
+  - if:
+      - condition: template
+        value_template: "{{ also_off | count > 0 }}"
+    then:
+      - action: homeassistant.turn_off
+        continue_on_error: true
+        target:
+          entity_id: "{{ also_off }}"
+  - variables:
+      open_names: >-
+        {% set ns = namespace(names=[]) %}
+        {% for w in windows if is_state(w, 'on') %}
+          {% set ns.names = ns.names + [state_attr(w, 'friendly_name') or w] %}
+        {% endfor %}
+        {{ ns.names }}
+      open_text: >-
+        {% set n = open_names %}
+        {% if n | count > 1 %}{{ n[:-1] | join(', ') }} {{ and_word }} {{ n[-1] }}{% else %}{{ n | join('') }}{% endif %}
+  - if:
+      - condition: template
+        value_template: "{{ open_names | count > 0 }}"
+    then:
+      - repeat:
+          for_each: "{{ phones }}"
+          sequence:
+            - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+              continue_on_error: true
+              data:
+                title: "{{ title }}"
+                message: "{{ (message or '') | string | replace('{windows}', open_text) }}"
+                data:
+                  tag: "{{ tag }}"

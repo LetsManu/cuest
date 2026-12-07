@@ -21,6 +21,8 @@ interface Row {
   nudge_count: number;
   last_nudge_at: string | null;
   source: string | null;
+  dedupe_key: string | null;
+  expires_at: string | null;
 }
 
 const toQuest = (r: Row): Quest => ({
@@ -43,12 +45,15 @@ const toQuest = (r: Row): Quest => ({
   nudgeCount: r.nudge_count,
   lastNudgeAt: r.last_nudge_at,
   source: (r.source as QuestSource | null) ?? null,
+  dedupeKey: r.dedupe_key,
+  expiresAt: r.expires_at,
 });
 
 const values = (q: Quest): SQLInputValue[] => [
   q.id, q.templateId, q.title, q.energy, q.minutes, q.xp, q.gold, q.status, q.createdAt,
   q.wheneverAfterHours, q.claimedBy, q.startedAt, q.doneAt, q.doneBy, q.wheneverAt,
   q.snoozedUntil, q.nudgeCount, q.lastNudgeAt, q.source ?? null,
+  q.dedupeKey ?? null, q.expiresAt ?? null,
 ];
 
 export class QuestsRepo {
@@ -59,8 +64,8 @@ export class QuestsRepo {
       .prepare(
         `INSERT INTO quests (id, template_id, title, energy, minutes, xp, gold, status, created_at,
            whenever_after_hours, claimed_by, started_at, done_at, done_by, whenever_at,
-           snoozed_until, nudge_count, last_nudge_at, source)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           snoozed_until, nudge_count, last_nudge_at, source, dedupe_key, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(...values(q));
   }
@@ -79,7 +84,7 @@ export class QuestsRepo {
         `UPDATE quests SET id = ?, template_id = ?, title = ?, energy = ?, minutes = ?, xp = ?, gold = ?,
            status = ?, created_at = ?, whenever_after_hours = ?, claimed_by = ?, started_at = ?,
            done_at = ?, done_by = ?, whenever_at = ?, snoozed_until = ?, nudge_count = ?, last_nudge_at = ?,
-           source = ?
+           source = ?, dedupe_key = ?, expires_at = ?
          WHERE id = ?`,
       )
       .run(...values(n), id);
@@ -103,5 +108,29 @@ export class QuestsRepo {
       )
       .get(templateId) as Row | undefined;
     return r ? toQuest(r) : null;
+  }
+
+  findByDedupeKey(key: string): Quest | null {
+    const r = this.db.prepare('SELECT * FROM quests WHERE dedupe_key = ?').get(key) as Row | undefined;
+    return r ? toQuest(r) : null;
+  }
+
+  /**
+   * Oldest live (open/active/whenever) quest whose title matches (`trim()` + `toLocaleLowerCase()`,
+   * compared in JS because SQLite lowercases ASCII only). `keyedOnly` narrows to quests that carry a
+   * dedupe key and no template yet (the ones a rule or recurring spawn may adopt).
+   */
+  findLiveByTitle(title: string, opts: { keyedOnly?: boolean } = {}): Quest | null {
+    const norm = (t: string): string => t.trim().toLocaleLowerCase();
+    const want = norm(title);
+    const rows = this.db
+      .prepare(`SELECT * FROM quests WHERE status IN ('open', 'active', 'whenever') ORDER BY created_at, id`)
+      .all() as unknown as Row[];
+    for (const r of rows) {
+      if (norm(r.title) !== want) continue;
+      if (opts.keyedOnly && (r.dedupe_key === null || r.template_id !== null)) continue;
+      return toQuest(r);
+    }
+    return null;
   }
 }

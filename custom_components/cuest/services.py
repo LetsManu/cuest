@@ -2,20 +2,65 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import voluptuous as vol
 
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, SERVICE_COMPLETE_QUEST, SERVICE_START_QUEST
+from .const import (
+    DOMAIN,
+    SERVICE_ADD_QUEST,
+    SERVICE_COMPLETE_QUEST,
+    SERVICE_START_QUEST,
+)
 from .coordinator import CuestData
+
+TITLE_MAX = 120
+DEDUPE_KEY_MAX = 200
+
+
+def _unset_ok(validator: Any) -> vol.Any:
+    """Blueprints pass "" for an input left empty: treat it as unset."""
+    return vol.Any(vol.All(cv.string, str.strip, vol.Length(max=0)), validator)
+
+
+def _clamp_title(value: Any) -> str:
+    """Trim and cut to 120 characters (clamp, never reject: blueprint wording is free text)."""
+    title = cv.string(value).strip()[:TITLE_MAX].strip()
+    if not title:
+        raise vol.Invalid("title must not be empty")
+    return title
+
+
+def _clamp_key(value: Any) -> str:
+    """Trim and cut to 200 characters (keys embed entity ids, which can be long)."""
+    key = cv.string(value).strip()[:DEDUPE_KEY_MAX].strip()
+    if not key:
+        raise vol.Invalid("dedupe_key must not be empty")
+    return key
+
 
 SERVICE_SCHEMA = vol.Schema(
     {
         vol.Optional("quest_id"): cv.string,
+        vol.Optional("dedupe_key"): vol.All(cv.string, str.strip),
         vol.Optional("template_title"): cv.string,
-        vol.Optional("person"): cv.entity_domain("person"),
+        vol.Optional("person"): _unset_ok(cv.entity_domain("person")),
+    }
+)
+
+ADD_SCHEMA = vol.Schema(
+    {
+        vol.Required("title"): _clamp_title,
+        vol.Optional("minutes", default=5): vol.All(vol.Coerce(int), vol.Range(min=1, max=240)),
+        vol.Optional("xp", default=20): vol.All(vol.Coerce(int), vol.Range(min=0, max=200)),
+        vol.Optional("energy", default="low"): vol.In(["low", "medium", "high"]),
+        vol.Optional("dedupe_key"): _unset_ok(_clamp_key),
+        vol.Optional("expires"): _unset_ok(cv.datetime),
     }
 )
 
@@ -31,6 +76,8 @@ async def _run(call: ServiceCall, action: str) -> None:
     quest = None
     if quest_id := call.data.get("quest_id"):
         quest = data.find_quest(quest_id)
+    elif key := call.data.get("dedupe_key"):
+        quest = data.quest_by_key(key)
     elif title := call.data.get("template_title"):
         quest = data.newest_quest_by_title(title)
     if quest is None:
@@ -56,6 +103,52 @@ async def _run(call: ServiceCall, action: str) -> None:
         )
 
 
+async def _add(call: ServiceCall) -> dict[str, Any]:
+    data = _data(call.hass)
+    if not data.stats:
+        # A server without stats (before Plan 6) drops dedupeKey and
+        # expiresAt, so every call would make a new quest. Before the first
+        # snapshot we cannot tell yet.
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="server_too_old" if data.snapshot_received else "not_connected",
+        )
+    body: dict[str, Any] = {
+        "title": call.data["title"],
+        "minutes": call.data["minutes"],
+        "xp": call.data["xp"],
+        "energy": call.data["energy"],
+    }
+    if key := call.data.get("dedupe_key"):
+        body["dedupeKey"] = key
+    if expires := call.data.get("expires"):
+        when = dt_util.as_utc(expires)
+        if when <= dt_util.utcnow():
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="expires_in_past"
+            )
+        body["expiresAt"] = when.isoformat()
+    status, result = await data.async_add_quest(body)
+    if status == 400:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN, translation_key="invalid_quest"
+        )
+    if status >= 400:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN, translation_key="action_failed"
+        )
+    result = result if isinstance(result, dict) else {}
+    if not result.get("id"):
+        raise HomeAssistantError(
+            translation_domain=DOMAIN, translation_key="action_failed"
+        )
+    return {
+        "quest_id": result["id"],
+        "title": result.get("title", body["title"]),
+        "created": status == 201,
+    }
+
+
 def async_register_services(hass: HomeAssistant) -> None:
     """Register once per Home Assistant."""
     if hass.services.has_service(DOMAIN, SERVICE_COMPLETE_QUEST):
@@ -69,8 +162,13 @@ def async_register_services(hass: HomeAssistant) -> None:
 
     hass.services.async_register(DOMAIN, SERVICE_COMPLETE_QUEST, complete, SERVICE_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_START_QUEST, start, SERVICE_SCHEMA)
+    hass.services.async_register(
+        DOMAIN, SERVICE_ADD_QUEST, _add, ADD_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
 
 
 def async_remove_services(hass: HomeAssistant) -> None:
     hass.services.async_remove(DOMAIN, SERVICE_COMPLETE_QUEST)
     hass.services.async_remove(DOMAIN, SERVICE_START_QUEST)
+    hass.services.async_remove(DOMAIN, SERVICE_ADD_QUEST)

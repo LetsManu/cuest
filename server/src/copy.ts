@@ -24,6 +24,7 @@ export const copy = {
   alreadyClaimed: 'Someone else is already on this one. Thanks for checking!',
   notFound: 'Not found',
   alreadyDone: 'This quest is already done. Nice!',
+  expired: 'That quest already went back to rest.',
   dice: {
     suggestion: { title: 'Quick tidy: put 5 things back where they belong', minutes: 2, xp: 10, energy: 'low' as const },
     errors: {

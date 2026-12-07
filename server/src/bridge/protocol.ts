@@ -109,6 +109,15 @@ export const snapshotQuest = z.object({
   minutes: z.number(),
   templateId: z.string().nullable(),
   createdAt: z.string(),
+  dedupeKey: z.string().nullable(),
+  expiresAt: z.string().nullable(),
+});
+export const snapshotStats = z.object({
+  day: z.string(),
+  doneToday: z.number(),
+  week: z.string(),
+  doneWeek: z.number(),
+  xpWeek: z.number(),
 });
 export type SnapshotPlayer = z.infer<typeof snapshotPlayer>;
 export type SnapshotQuest = z.infer<typeof snapshotQuest>;
@@ -117,6 +126,7 @@ export const snapshotMsg = z.object({
   players: z.array(snapshotPlayer),
   quests: z.array(snapshotQuest),
   questOfDay: z.string().nullable(),
+  stats: snapshotStats,
 });
 export const fireEventMsg = z.object({
   type: z.literal('fire_event'),

@@ -81,7 +81,7 @@ export async function createEngine(deps: {
     entities = e;
   });
   const currentStreak = (p: Player, now: Date): number => daily.currentStreak(p, now);
-  const publisher = new Publisher({ bus, hub, players, quests, items, clock, questOfDay: (now) => daily.questOfDay(now), currentStreak });
+  const publisher = new Publisher({ bus, hub, players, quests, items, clock, ledger, tz: config.tz, questOfDay: (now) => daily.questOfDay(now), currentStreak });
 
   hub.onState((ev) => rules.onState(ev));
   hub.onNotificationAction((action) => nudges.handleAction(action));
@@ -102,6 +102,7 @@ export async function createEngine(deps: {
     guard('recurring', () => recurring.tick(now));
     guard('daily', () => daily.tick(now));
     guard('sweep', () => quests.sweep(now));
+    guard('publisher', () => publisher.tick(now));
     guard('sprints', () => sprints.tick(now));
     guard('nudges', () => nudges.tick(now));
   };

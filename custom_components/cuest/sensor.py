@@ -90,7 +90,21 @@ class CuestOpenQuestsSensor(CuestSensor):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        return {"quests": [q.get("title") for q in self._open()]}
+        data = self._data
+        stats = data.stats
+        qod = next(
+            (q for q in data.live_quests if q.get("id") == data.quest_of_day_id), None
+        )
+        return {
+            "quests": [q.get("title") for q in self._open()],
+            "quest_keys": [k for q in data.live_quests if (k := q.get("dedupeKey"))],
+            "quest_of_day": qod.get("title") if qod else None,
+            "done_today": stats.get("doneToday", 0),
+            "done_week": stats.get("doneWeek", 0),
+            "xp_week": stats.get("xpWeek", 0),
+            "stats_day": stats.get("day"),
+            "stats_week": stats.get("week"),
+        }
 
 
 class CuestPlayerSensor(CuestSensor):

@@ -1,0 +1,278 @@
+blueprint:
+  name: Cuest - waste pickup reminder
+  description: >
+    Reads your waste calendar and reminds you the evening before a pickup,
+    naming the bins ("Tomorrow: Biotonne and Papiertonne."). An optional
+    morning reminder follows on pickup day. With Cuest, the evening reminder
+    also adds a quest "Carry out ..." that quietly goes away a few days after
+    pickup, and the morning reminder is only sent while that quest is still
+    open.
+  domain: automation
+  source_url: https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/waste_pickup_reminder.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    calendar:
+      name: Waste calendar
+      description: >
+        The calendar with your pickup days, for example a Local Calendar
+        imported from your town's ICS file, or a Waste Collection Schedule
+        calendar. Each event's summary is the bin type ("Biotonne").
+      selector:
+        entity:
+          filter:
+            domain: calendar
+    include_types:
+      name: Bin types (optional)
+      description: >
+        Only these event summaries count as pickups, in this order. Upper and
+        lower case do not matter. Leave empty to use every event of the day,
+        sorted alphabetically.
+      default: []
+      selector:
+        text:
+          multiple: true
+    evening_time:
+      name: Evening reminder
+      description: When to remind you the evening before a pickup.
+      default: "18:00:00"
+      selector:
+        time:
+    morning_reminder:
+      name: Morning reminder
+      description: >
+        Also remind you on pickup day. With Cuest, only while the bins quest is
+        still open.
+      default: false
+      selector:
+        boolean:
+    morning_time:
+      name: Morning reminder time
+      description: When to send the morning reminder.
+      default: "07:30:00"
+      selector:
+        time:
+    keep_days:
+      name: Keep the quest (days)
+      description: >
+        How many days after pickup the Cuest quest stays open before it quietly
+        goes away.
+      default: 2
+      selector:
+        number:
+          min: 0
+          max: 7
+          step: 1
+          mode: slider
+          unit_of_measurement: days
+    notify_devices:
+      name: Phones (optional)
+      description: Phones with the Home Assistant Companion app that get the reminders.
+      default: []
+      selector:
+        device:
+          integration: mobile_app
+          multiple: true
+    quiet_start:
+      name: Quiet hours start
+      description: Reminders that fall inside quiet hours are not sent.
+      default: "22:00:00"
+      selector:
+        time:
+    quiet_end:
+      name: Quiet hours end
+      description: End of quiet hours.
+      default: "07:00:00"
+      selector:
+        time:
+    cuest_sensor:
+      name: Cuest open quests sensor (optional)
+      description: >
+        Pick Cuest's open quests sensor to add a Cuest quest for the bins.
+        Leave empty to only send reminders.
+      default: ""
+      selector:
+        entity:
+          filter:
+            integration: cuest
+            domain: sensor
+    wording:
+      name: Wording
+      description: >
+        Texts of the reminders and the quest. {types} is replaced by the bin
+        types, for example "Biotonne and Papiertonne".
+      collapsed: true
+      input:
+        and_word:
+          name: Word for "and"
+          description: Joins the last two bin types, for example "und".
+          default: and
+          selector:
+            text:
+        evening_title:
+          name: Evening title
+          description: Title of the evening reminder.
+          default: Bins tomorrow
+          selector:
+            text:
+        evening_message:
+          name: Evening message
+          description: Text of the evening reminder. {types} = the bin types.
+          default: "Tomorrow: {types}. Tonight is a good time to put them out."
+          selector:
+            text:
+        morning_title:
+          name: Morning title
+          description: Title of the morning reminder.
+          default: Pickup today
+          selector:
+            text:
+        morning_message:
+          name: Morning message
+          description: Text of the morning reminder. {types} = the bin types.
+          default: "{types} today. If they're out already, all done."
+          selector:
+            text:
+        quest_title:
+          name: Quest title
+          description: Title of the Cuest quest. {types} = the bin types.
+          default: "Carry out {types}"
+          selector:
+            text:
+mode: single
+max_exceeded: silent
+triggers:
+  - trigger: time
+    id: evening
+    at: !input evening_time
+  - trigger: time
+    id: morning
+    at: !input morning_time
+variables:
+  calendar: !input calendar
+  include_types: !input include_types
+  morning_reminder: !input morning_reminder
+  keep_days: !input keep_days
+  notify_devices: !input notify_devices
+  # Phones whose Companion app is set up and loaded. An old or removed phone
+  # has no notify service, and calling it would stop the run.
+  phones: >-
+    {% set ns = namespace(ok=[]) %}
+    {% for d in notify_devices %}
+      {% for e in device_attr(d, 'config_entries') or [] if d not in ns.ok
+         and config_entry_attr(e, 'domain') == 'mobile_app'
+         and config_entry_attr(e, 'state').value == 'loaded' %}
+        {% set ns.ok = ns.ok + [d] %}
+      {% endfor %}
+    {% endfor %}
+    {{ ns.ok }}
+  quiet_start: !input quiet_start
+  quiet_end: !input quiet_end
+  cuest_sensor: !input cuest_sensor
+  and_word: !input and_word
+  evening_title: !input evening_title
+  evening_message: !input evening_message
+  morning_title: !input morning_title
+  morning_message: !input morning_message
+  quest_title: !input quest_title
+  # Cuest steps need a Cuest server and integration with quest keys (they
+  # publish stats_day); with an older one only the plain part runs.
+  use_cuest: "{{ cuest_sensor != '' and has_value(cuest_sensor) and state_attr(cuest_sensor, 'stats_day') is not none }}"
+  # Evening: tomorrow's pickup. Morning: today's.
+  days_ahead: "{{ 1 if trigger.id == 'evening' else 0 }}"
+  pickup_start: "{{ (today_at('00:00') + timedelta(days=days_ahead)).isoformat() }}"
+  pickup_end: "{{ (today_at('00:00') + timedelta(days=days_ahead + 1)).isoformat() }}"
+  pickup_day: "{{ pickup_start[:10] }}"
+  quest_key: "waste:{{ calendar }}:{{ pickup_day }}"
+  quiet: >-
+    {% set n = now().strftime('%H:%M:%S') %}
+    {{ (quiet_start < quiet_end and quiet_start <= n < quiet_end)
+       or (quiet_start > quiet_end and (n >= quiet_start or n < quiet_end)) }}
+conditions:
+  - condition: template
+    value_template: "{{ trigger.id == 'evening' or morning_reminder }}"
+actions:
+  - action: calendar.get_events
+    target:
+      entity_id: !input calendar
+    data:
+      start_date_time: "{{ pickup_start }}"
+      end_date_time: "{{ pickup_end }}"
+    response_variable: agenda
+  - variables:
+      # Unique summaries of events that start on the pickup day, trimmed,
+      # filtered and ordered by include_types (else alphabetical).
+      types: >-
+        {% set ns = namespace(found=[], seen=[], out=[]) %}
+        {% for e in agenda[calendar].events | default([]) %}
+          {% set s = e.start | string %}
+          {% set day = s if s | length == 10 else (as_datetime(s) | as_local).date() | string %}
+          {% set name = (e.summary | default('', true) | string) | trim %}
+          {% if day == pickup_day and name and (name | lower) not in ns.seen %}
+            {% set ns.found = ns.found + [name] %}
+            {% set ns.seen = ns.seen + [name | lower] %}
+          {% endif %}
+        {% endfor %}
+        {% if include_types | count > 0 %}
+          {% for want in include_types %}
+            {% for name in ns.found if (name | lower) == (want | string | trim | lower) %}
+              {% set ns.out = ns.out + [name] %}
+            {% endfor %}
+          {% endfor %}
+          {{ ns.out }}
+        {% else %}
+          {{ ns.found | sort }}
+        {% endif %}
+      types_text: >-
+        {% if types | count > 1 %}{{ types[:-1] | join(', ') }} {{ and_word | trim }} {{ types[-1] }}{% else %}{{ types | join('') }}{% endif %}
+      # Morning with Cuest: only while the bins quest is open. Rule 2 may have
+      # joined last week's quest by title, so any key of this calendar counts.
+      quest_open: >-
+        {% set keys = state_attr(cuest_sensor, 'quest_keys') if use_cuest else none %}
+        {% set prefix = 'waste:' ~ calendar ~ ':' %}
+        {% set ns = namespace(open=false) %}
+        {% if keys is iterable and keys is not string %}
+          {% for k in keys if k is string and k[:prefix | length] == prefix %}
+            {% set ns.open = true %}
+          {% endfor %}
+        {% endif %}
+        {{ ns.open }}
+      quest_title_text: >-
+        {% set t = (quest_title or '') | string | replace('{types}', types_text) | trim %}
+        {% if t == '' %}{% set t = 'Carry out ' ~ types_text %}{% endif %}
+        {{ t[:120] | trim }}
+      # Local midnight that starts day pickup + keep_days + 1.
+      quest_expires: >-
+        {{ (today_at('00:00') + timedelta(days=days_ahead + (keep_days | int) + 1)).isoformat() }}
+  - condition: template
+    value_template: "{{ types | count > 0 }}"
+  - condition: template
+    value_template: "{{ trigger.id == 'evening' or not use_cuest or quest_open }}"
+  - if:
+      - condition: template
+        value_template: "{{ not quiet }}"
+    then:
+      - repeat:
+          for_each: "{{ phones }}"
+          sequence:
+            - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+              data:
+                title: "{{ evening_title if trigger.id == 'evening' else morning_title }}"
+                message: >-
+                  {{ (evening_message if trigger.id == 'evening' else morning_message)
+                     | replace('{types}', types_text) }}
+                data:
+                  tag: "cuest-waste-{{ calendar.split('.')[1] }}"
+  - if:
+      - condition: template
+        value_template: "{{ use_cuest and trigger.id == 'evening' }}"
+    then:
+      - action: cuest.add_quest
+        continue_on_error: true
+        data:
+          title: "{{ quest_title_text }}"
+          minutes: 5
+          xp: 15
+          energy: low
+          dedupe_key: "{{ quest_key }}"
+          expires: "{{ quest_expires }}"

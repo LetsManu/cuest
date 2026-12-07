@@ -20,7 +20,7 @@ export interface DoneResult {
   chestKey: boolean;
 }
 
-export type QuestErrorCode = 'not_found' | 'already_claimed' | 'already_done' | 'unknown_player';
+export type QuestErrorCode = 'not_found' | 'already_claimed' | 'already_done' | 'unknown_player' | 'expired';
 
 export class QuestError extends Error {
   constructor(public readonly code: QuestErrorCode, message?: string) {
@@ -38,6 +38,10 @@ export interface OpenInput {
   gold?: number;
   wheneverAfterHours?: number;
   source?: QuestSource;
+  /** Caller-derived; the server only enforces uniqueness. */
+  dedupeKey?: string;
+  /** ISO instant with offset; the route checks it lies in the future. */
+  expiresAt?: string;
 }
 
 export class QuestService {
@@ -76,6 +80,33 @@ export class QuestService {
   }
 
   open(input: OpenInput): { quest: Quest; created: boolean } {
+    let r: { quest: Quest; created: boolean; opened: boolean };
+    try {
+      // Keyed opens do lookups plus a write, so they run atomically. Unkeyed opens skip the
+      // transaction: the dice opens its quest inside its own (transactions do not nest).
+      r = input.dedupeKey ? this.tx(() => this.openInner(input)) : this.openInner(input);
+    } catch (e) {
+      // Lost a race on the unique key: the other writer's quest is the answer.
+      const known = input.dedupeKey && /UNIQUE constraint failed: quests\.dedupe_key/.test(String(e)) ? this.quests.findByDedupeKey(input.dedupeKey) : null;
+      if (known) return { quest: known, created: false };
+      throw e;
+    }
+    if (r.opened) this.bus.emit('quest:opened', r.quest);
+    return { quest: r.quest, created: r.created };
+  }
+
+  private openInner(input: OpenInput): { quest: Quest; created: boolean; opened: boolean } {
+    if (input.dedupeKey) {
+      // Rule 1: a known key (any status, ever) returns that quest untouched.
+      const known = this.quests.findByDedupeKey(input.dedupeKey);
+      if (known) return { quest: known, created: false, opened: false };
+      // Rule 2: join a live quest with the same title; it keeps an existing key.
+      const same = this.quests.findLiveByTitle(input.title);
+      if (same) {
+        const quest = same.dedupeKey ? same : this.quests.update(same.id, { dedupeKey: input.dedupeKey });
+        return { quest, created: false, opened: false };
+      }
+    }
     if (input.templateId) {
       const live = this.quests.findLiveByTemplate(input.templateId);
       if (live) {
@@ -86,10 +117,15 @@ export class QuestService {
             wheneverAt: null,
             createdAt: this.clock.now().toISOString(),
           });
-          this.bus.emit('quest:opened', quest);
-          return { quest, created: false };
+          return { quest, created: false, opened: true };
         }
-        return { quest: live, created: false };
+        return { quest: live, created: false, opened: false };
+      }
+      // Rule 3: a live keyed quest (made by an automation) with this title becomes the template's quest.
+      const keyed = this.quests.findLiveByTitle(input.title, { keyedOnly: true });
+      if (keyed) {
+        const quest = this.quests.update(keyed.id, { templateId: input.templateId });
+        return { quest, created: false, opened: false };
       }
     }
     const quest: Quest = {
@@ -112,16 +148,18 @@ export class QuestService {
       nudgeCount: 0,
       lastNudgeAt: null,
       source: input.source ?? null,
+      dedupeKey: input.dedupeKey ?? null,
+      expiresAt: input.expiresAt ?? null,
     };
     this.quests.insert(quest);
-    this.bus.emit('quest:opened', quest);
-    return { quest, created: true };
+    return { quest, created: true, opened: true };
   }
 
   start(questId: string, playerId: string): Quest {
     const quest = this.requireQuest(questId);
     this.requirePlayer(playerId);
     if (quest.status === 'done') throw new QuestError('already_done');
+    if (quest.status === 'expired') throw new QuestError('expired');
     if (quest.status === 'active') {
       if (quest.claimedBy === playerId) return quest;
       throw new QuestError('already_claimed');
@@ -190,7 +228,7 @@ export class QuestService {
   }
 
   later(questId: string, minutes = 60): Quest {
-    this.requireQuest(questId);
+    if (this.requireQuest(questId).status === 'expired') throw new QuestError('expired');
     const until = new Date(this.clock.now().getTime() + minutes * 60_000).toISOString();
     const quest = this.quests.update(questId, { snoozedUntil: until });
     this.bus.emit('quest:snoozed', quest);
@@ -207,6 +245,13 @@ export class QuestService {
   }
 
   sweep(now: Date): void {
+    // Only quests nobody started lapse: an active quest is somebody's work and is left alone.
+    for (const q of this.quests.listByStatus(['open', 'whenever'])) {
+      if (q.expiresAt && new Date(q.expiresAt).getTime() <= now.getTime()) {
+        const quest = this.quests.update(q.id, { status: 'expired' });
+        this.bus.emit('quest:expired', quest);
+      }
+    }
     for (const q of this.quests.listByStatus(['open'])) {
       const due = new Date(q.createdAt).getTime() + q.wheneverAfterHours * 3_600_000;
       if (due <= now.getTime()) {

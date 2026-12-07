@@ -8,6 +8,8 @@ export type BusEvents = {
   'quest:started': Quest;
   'quest:done': { quest: Quest; reward: Reward; player: Player; streak?: StreakResult };
   'quest:whenever': Quest;
+  /** A quest with `expiresAt` lapsed unstarted; quiet: no HA event. */
+  'quest:expired': Quest;
   'quest:snoozed': Quest;
   'daily:picked': { questId: string | null };
   'sprint:started': { playerId: string; sprint: Sprint };

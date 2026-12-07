@@ -42,4 +42,12 @@ export class LedgerRepo {
       .all(playerId) as unknown as Row[];
     return rows.map(toEntry);
   }
+
+  /** Entries with `at >= fromIso`, oldest first. */
+  listSince(fromIso: string): LedgerEntry[] {
+    const rows = this.db
+      .prepare('SELECT * FROM ledger WHERE at >= ? ORDER BY at, id')
+      .all(fromIso) as unknown as Row[];
+    return rows.map(toEntry);
+  }
 }

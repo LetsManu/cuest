@@ -51,8 +51,9 @@ async def test_card_registered_as_extra_js(cuest):
 def test_blueprint_parses():
     bp = load_yaml(str(ROOT / "blueprints/automation/cuest/nfc_complete_quest.yaml"))
     assert bp["blueprint"]["domain"] == "automation"
-    assert set(bp["blueprint"]["input"]) == {"tag", "quest_title"}
-    assert bp["actions"][0]["action"] == "cuest.complete_quest"
+    # Automations made from the first version (tag + title) keep working.
+    assert {"tag", "quest_title"} <= set(bp["blueprint"]["input"])
+    assert bp["actions"][-1]["action"] == "cuest.complete_quest"
 
 
 async def test_reload_does_not_register_card_twice(cuest):

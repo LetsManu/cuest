@@ -4,16 +4,20 @@ Cuest turns everyday chores into small, friendly quests. It connects to your
 Home Assistant, notices things like "the washing machine just finished", and
 offers a quest to whoever is home. Finish quests to earn XP and gold and level
 up. There are no penalties: quests never expire in a scary way, they just wait
-until you are ready.
+until you are ready. Only quests nobody started and that a house automation
+gave an expiry (for example a bin pickup that has passed) quietly lapse; a quest
+stays put while someone is working on it.
 
 **Set up with Home Assistant:** [docs/install-home-assistant.md](docs/install-home-assistant.md)
 
-**Status: Plans 1–5 implemented.** The server, the Home Assistant integration,
+**Status: Plans 1–6 implemented.** The server, the Home Assistant integration,
 the sidebar app with the shop, and the game layer (bonuses, streaks, energy
 dice, power sprints, loot and the collection book) are in place, plus the
-Arcane Hearth dashboard cards.
+Arcane Hearth dashboard cards and the house automation blueprints.
 
 Arcane Hearth dashboard cards: [docs/arcane-dashboards.md](docs/arcane-dashboards.md)
+
+House automations (blueprints): [docs/automations.md](docs/automations.md)
 
 Once installed, open **Cuest** in the Home Assistant sidebar to play and shop.
 

@@ -1,0 +1,409 @@
+blueprint:
+  name: Cuest - laundry done reminder
+  description: >
+    Reminds you when the washer (or dryer) is done, and again every so often
+    until the laundry is taken care of: tap Done on the reminder, open the
+    washer door, or start the next wash. Reminders that fall in quiet hours
+    wait for the morning. With Cuest, the first reminder also adds the quest
+    "Hang up the laundry", and Done completes it for the person who tapped.
+  domain: automation
+  source_url: https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/laundry_done_reminder.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    done_entity:
+      name: Done sensor
+      description: >
+        The washer's "finished" sensor. Best is a binary sensor that turns on
+        when a wash completes (for example "run completed"). A sensor whose
+        state turns into a done state like "Ende" works too; its switching-off
+        states ("-", "off") are not read as the laundry being taken care of.
+        Several minutes of polling delay are fine.
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+            - domain: sensor
+    done_states:
+      name: Done states
+      description: >
+        States of the done sensor that mean "finished". Upper and lower case
+        do not matter, spaces count as "_".
+      default: ["on", "end", "finished", "complete", "ende", "fertig"]
+      selector:
+        text:
+          multiple: true
+    door_sensor:
+      name: Door sensor (optional)
+      description: A contact sensor on the washer door. Opening it ends the reminders.
+      default: ""
+      selector:
+        entity:
+          filter:
+            domain: binary_sensor
+    stop_entity:
+      name: Stop entity (optional)
+      description: >
+        Another entity that ends the reminders when it changes to one of the
+        stop states, for example a "laundry hung up" helper. Do not use the
+        washer's power: many washers switch off on their own after a wash.
+      default: ""
+      selector:
+        entity:
+    stop_states:
+      name: Stop states (optional)
+      description: States of the stop entity that end the reminders, for example "on".
+      default: []
+      selector:
+        text:
+          multiple: true
+    repeat_minutes:
+      name: Repeat every (minutes)
+      description: Minutes between reminders.
+      default: 30
+      selector:
+        number:
+          min: 5
+          max: 240
+          step: 5
+          unit_of_measurement: min
+    max_reminders:
+      name: Max reminders
+      description: The most reminders per wash, the first one included.
+      default: 3
+      selector:
+        number:
+          min: 1
+          max: 10
+          step: 1
+          mode: box
+    notify_devices:
+      name: Phones (optional)
+      description: >
+        Phones with the Home Assistant Companion app that get the reminders.
+        Each reminder has a Done button that ends them.
+      default: []
+      selector:
+        device:
+          integration: mobile_app
+          multiple: true
+    quiet_start:
+      name: Quiet hours start
+      description: Reminders that fall inside quiet hours wait until quiet hours end.
+      default: "22:00:00"
+      selector:
+        time:
+    quiet_end:
+      name: Quiet hours end
+      description: End of quiet hours.
+      default: "07:00:00"
+      selector:
+        time:
+    cuest_sensor:
+      name: Cuest open quests sensor (optional)
+      description: >
+        Pick Cuest's open quests sensor to add a Cuest quest for the laundry.
+        Leave empty to only send reminders.
+      default: ""
+      selector:
+        entity:
+          filter:
+            integration: cuest
+            domain: sensor
+    credit_person:
+      name: Credit person (optional)
+      description: >
+        Who gets the XP when Done completes the quest. Empty = the person
+        whose phone tapped Done (or Cuest's first player when that phone's
+        user is not a person).
+      default: ""
+      selector:
+        entity:
+          filter:
+            domain: person
+    wording:
+      name: Wording
+      description: Texts of the reminders, the Done button and the quest.
+      collapsed: true
+      input:
+        appliance_name:
+          name: Appliance name
+          description: Fills {appliance} in the first message, for example "Waschmaschine".
+          default: washer
+          selector:
+            text:
+        title:
+          name: Title
+          description: Title of the reminders.
+          default: Laundry is done
+          selector:
+            text:
+        first_message:
+          name: First message
+          description: Text of the first reminder. {appliance} = the appliance name.
+          default: "The {appliance} finished. Hanging it up now keeps it fresh."
+          selector:
+            text:
+        repeat_message:
+          name: Repeat message
+          description: Text of the later reminders.
+          default: "The laundry is still waiting. Even 2 minutes counts."
+          selector:
+            text:
+        quest_title:
+          name: Quest title
+          description: Title of the Cuest quest.
+          default: Hang up the laundry
+          selector:
+            text:
+        done_button:
+          name: Done button
+          description: Label of the button on the reminder, for example "Erledigt".
+          default: Done
+          selector:
+            text:
+mode: single
+max_exceeded: silent
+trigger_variables:
+  done_entity: !input done_entity
+  done_states: !input done_states
+  # One Done action per washer (`this` is not known yet when triggers attach);
+  # older reminders are replaced by the newer one (same tag).
+  action_id: "CUEST_LAUNDRY_DONE_{{ done_entity | replace('.', '_') }}"
+triggers:
+  - trigger: template
+    id: done
+    value_template: >-
+      {{ (states(done_entity) | lower | trim | replace(' ', '_'))
+         in (done_states | map('string') | map('lower') | map('trim') | map('replace', ' ', '_') | list) }}
+  # The Done button of a reminder that outlived its run (after the last reminder).
+  - trigger: event
+    id: tap
+    event_type: mobile_app_notification_action
+    event_data:
+      action: "{{ action_id }}"
+variables:
+  door_sensor: !input door_sensor
+  stop_entity: !input stop_entity
+  stop_states: !input stop_states
+  repeat_minutes: !input repeat_minutes
+  max_reminders: !input max_reminders
+  notify_devices: !input notify_devices
+  # Phones whose Companion app is set up and loaded. An old or removed phone
+  # has no notify service, and calling it would stop the run.
+  phones: >-
+    {% set ns = namespace(ok=[]) %}
+    {% for d in notify_devices %}
+      {% for e in device_attr(d, 'config_entries') or [] if d not in ns.ok
+         and config_entry_attr(e, 'domain') == 'mobile_app'
+         and config_entry_attr(e, 'state').value == 'loaded' %}
+        {% set ns.ok = ns.ok + [d] %}
+      {% endfor %}
+    {% endfor %}
+    {{ ns.ok }}
+  quiet_start: !input quiet_start
+  quiet_end: !input quiet_end
+  cuest_sensor: !input cuest_sensor
+  credit_person: !input credit_person
+  appliance_name: !input appliance_name
+  title: !input title
+  first_message: !input first_message
+  repeat_message: !input repeat_message
+  quest_title: !input quest_title
+  done_button: !input done_button
+  # Cuest steps need a Cuest server and integration with quest keys (they
+  # publish stats_day); with an older one only the plain part runs.
+  use_cuest: "{{ cuest_sensor != '' and has_value(cuest_sensor) and state_attr(cuest_sensor, 'stats_day') is not none }}"
+  slug: "{{ this.entity_id.split('.')[1] }}"
+  tag: "cuest-laundry-{{ slug }}"
+  done_norm: "{{ done_states | map('string') | map('lower') | map('trim') | map('replace', ' ', '_') | list }}"
+  stop_norm: "{{ stop_states | map('string') | map('lower') | map('trim') | map('replace', ' ', '_') | list }}"
+  # A sensor going to one of these is the washer switching off or idling, not
+  # the next wash: never a stop (many washers power off by themselves).
+  idle_norm: ["-", "", "off", "power_off", "none", "initial", "unavailable", "unknown"]
+  done_is_binary: "{{ done_entity.startswith('binary_sensor.') }}"
+  quest_title_text: >-
+    {% set t = (quest_title or '') | string | trim %}
+    {{ (t if t else 'Hang up the laundry')[:120] | trim }}
+  # Done completes the newest open laundry quest of this washer: the server
+  # may have joined an older one by title, which keeps its own key.
+  quest_prefix: "laundry:{{ done_entity }}:*"
+conditions:
+  - condition: template
+    value_template: >-
+      {{ trigger.id == 'tap'
+         or (trigger.from_state is not none
+             and trigger.from_state.state not in ['unavailable', 'unknown']) }}
+actions:
+  - if:
+      - condition: template
+        value_template: "{{ trigger.id == 'tap' }}"
+    then:
+      - repeat:
+          for_each: "{{ phones }}"
+          sequence:
+            - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+              data:
+                message: clear_notification
+                data:
+                  tag: "{{ tag }}"
+      - if:
+          - condition: template
+            value_template: "{{ use_cuest }}"
+        then:
+          # The Companion app sends the tap with the phone's user.
+          - variables:
+              tap_user: "{{ trigger.event.context.user_id or '' }}"
+          - action: cuest.complete_quest
+            continue_on_error: true
+            # Credit person, else the person whose phone tapped Done, else
+            # (no person key) Cuest's first player.
+            data: &complete_data >-
+              {% set tapper = (states.person | selectattr('attributes.user_id', 'eq', tap_user)
+                 | map(attribute='entity_id') | first | default('')) if tap_user else '' %}
+              {% set p = credit_person or tapper %}
+              {% set d = {'dedupe_key': quest_prefix} %}
+              {% if p %}{% set d = dict(d, person=p) %}{% endif %}
+              {{ d }}
+      - stop: The laundry is taken care of.
+  - variables:
+      # The finish time is the done sensor's last change, so a replay keeps the key.
+      finish: "{{ (states[done_entity].last_changed | as_local).strftime('%Y-%m-%dT%H:%M') }}"
+      finish_ts: "{{ as_timestamp(states[done_entity].last_changed) }}"
+      run_key: "laundry:{{ done_entity }}:{{ finish }}"
+  - repeat:
+      count: "{{ max_reminders | int }}"
+      sequence:
+        - variables:
+            reminder: "{{ repeat.index }}"
+            quiet: >-
+              {% set n = now().strftime('%H:%M:%S') %}
+              {{ (quiet_start < quiet_end and quiet_start <= n < quiet_end)
+                 or (quiet_start > quiet_end and (n >= quiet_start or n < quiet_end)) }}
+        # Quiet hours: wait for the morning, but still watch for the laundry
+        # being taken care of.
+        - if:
+            - condition: template
+              value_template: "{{ quiet }}"
+          then:
+            - wait_for_trigger:
+                - trigger: time
+                  id: quiet_end
+                  at: !input quiet_end
+                - &stop_tap
+                  trigger: event
+                  id: tap
+                  event_type: mobile_app_notification_action
+                  event_data:
+                    action: "{{ action_id }}"
+                - &stop_door
+                  trigger: template
+                  id: door
+                  value_template: "{{ door_sensor != '' and is_state(door_sensor, 'on') }}"
+                - &stop_machine
+                  trigger: template
+                  id: machine
+                  value_template: >-
+                    {% set s = states(done_entity) | lower | trim | replace(' ', '_') %}
+                    {{ s not in ['unavailable', 'unknown'] and s not in done_norm
+                       and (done_is_binary or s not in idle_norm) }}
+                - &stop_entity
+                  trigger: template
+                  id: stop_entity
+                  value_template: >-
+                    {{ stop_entity != ''
+                       and (states(stop_entity) | lower | trim | replace(' ', '_')) in stop_norm }}
+                - &stop_quest_key
+                  trigger: event
+                  id: quest_done
+                  event_type: cuest_quest_done
+                  event_data:
+                    dedupe_key: "{{ run_key }}"
+                - &stop_quest_title
+                  trigger: event
+                  id: quest_done
+                  event_type: cuest_quest_done
+                  event_data:
+                    title: "{{ quest_title_text }}"
+            - if:
+                - condition: template
+                  value_template: "{{ wait.trigger is not none and wait.trigger.id != 'quiet_end' }}"
+              then: &handled
+                - repeat:
+                    for_each: "{{ phones }}"
+                    sequence:
+                      - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+                        data:
+                          message: clear_notification
+                          data:
+                            tag: "{{ tag }}"
+                - if:
+                    - condition: template
+                      value_template: >-
+                        {{ use_cuest and wait is defined and wait.trigger is not none
+                           and wait.trigger.id == 'tap' }}
+                  then:
+                    - variables:
+                        tap_user: "{{ wait.trigger.event.context.user_id or '' }}"
+                    - action: cuest.complete_quest
+                      continue_on_error: true
+                      data: *complete_data
+                - stop: The laundry is taken care of.
+        # Cloud washers report the finish minutes late: a door opened (or
+        # opened and closed) or a stop entity set since shortly before the
+        # finish was seen means the laundry is already taken care of.
+        - variables:
+            handled_early: >-
+              {% set since = (finish_ts | float) - 600 %}
+              {% set door = door_sensor != '' and states[door_sensor] is not none
+                 and states(door_sensor) not in ['unavailable', 'unknown']
+                 and (is_state(door_sensor, 'on')
+                      or as_timestamp(states[door_sensor].last_changed) >= since) %}
+              {% set stop = stop_entity != '' and states[stop_entity] is not none
+                 and (states(stop_entity) | lower | trim | replace(' ', '_')) in stop_norm
+                 and as_timestamp(states[stop_entity].last_changed) >= since %}
+              {{ door or stop }}
+        - if:
+            - condition: template
+              value_template: "{{ handled_early }}"
+          then: *handled
+        - repeat:
+            for_each: "{{ phones }}"
+            sequence:
+              - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+                data:
+                  title: "{{ title }}"
+                  message: >-
+                    {% if reminder == 1 %}{{ first_message | replace('{appliance}', appliance_name) }}{% else %}{{ repeat_message }}{% endif %}
+                  data:
+                    tag: "{{ tag }}"
+                    actions:
+                      - action: "{{ action_id }}"
+                        title: "{{ done_button }}"
+        # F1: the quest comes after the first reminder.
+        - if:
+            - condition: template
+              value_template: "{{ reminder == 1 and use_cuest }}"
+          then:
+            - action: cuest.add_quest
+              continue_on_error: true
+              data:
+                title: "{{ quest_title_text }}"
+                minutes: 5
+                xp: 30
+                energy: low
+                dedupe_key: "{{ run_key }}"
+        - wait_for_trigger:
+            - *stop_tap
+            - *stop_door
+            - *stop_machine
+            - *stop_entity
+            - *stop_quest_key
+            - *stop_quest_title
+          timeout:
+            minutes: "{{ repeat_minutes | int }}"
+          continue_on_timeout: true
+        - if:
+            - condition: template
+              value_template: "{{ wait.trigger is not none }}"
+          then: *handled

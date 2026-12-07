@@ -284,6 +284,36 @@ as long as there's something left to find.
 - **Collection book**: open **Hero** to see every item. Items you have found are
   shown, the rest wait as a "?" with a hint where to look.
 
+## House automations
+
+Cuest comes with Home Assistant blueprints for everyday house routines: bin
+days, laundry, fresh air, heating while a window is open, the robot vacuum,
+leaving home, the evening wind-down, the smoke alarm and a daily device care
+check. Most of them work in plain Home Assistant too; with Cuest they also
+turn the chore into a quest. The daily quest nudge and the weekly recap send
+notes about your Cuest quests. How to import them and what each one does:
+[House automations](automations.md).
+
+Before you import them, bring Cuest up to date on both sides:
+
+1. **Update the server.** Wait until GitHub's *Publish server image* run for
+   the new version has finished. With Portainer (Option A), open the `cuest`
+   stack, click **Pull and redeploy** and turn on re-pulling the image in the
+   dialog. (A GitOps poll can redeploy before the new image is published, so
+   do this once after the publish run, even with GitOps updates on.) With
+   Option B, pull the image again and restart the project; with Option C,
+   get the new files and run `docker compose up -d --build`.
+2. **Update the integration.** In **HACS**, open **Cuest**, download the
+   update, then restart Home Assistant.
+3. **Check.** In **Developer tools → States**, open
+   `sensor.cuest_open_quests`. It should show a `stats_day` attribute (with
+   today's date). If it does not, the server or the integration is still the
+   older version, and the blueprints skip their Cuest steps until both are
+   updated.
+
+Cuest's time zone (`CUEST_TZ`) must be the same as Home Assistant's, or the
+daily quest nudge and the weekly recap stay quiet.
+
 ## Optional: finish a quest with an NFC tag
 
 Stick an NFC tag on, for example, the dishwasher. Scan it once with the Home
@@ -296,7 +326,11 @@ Assistant app so it is registered, then:
    quest (for example "Empty the dishwasher").
 3. Scanning the tag now completes that quest. The quest is credited to the
    first Cuest player (Home Assistant automations do not say who scanned the
-   tag).
+   tag), unless you pick a person in **Credit to**.
+
+The blueprint can also finish house-automation quests by key (for example
+`waste:*` for the bins), and there is a button version. See
+[House automations](automations.md#finish-a-quest-with-an-nfc-tag).
 
 ## When something goes wrong
 

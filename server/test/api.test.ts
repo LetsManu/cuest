@@ -40,6 +40,27 @@ describe('REST API', () => {
     expect(list.active).toEqual([]);
   });
 
+  it('dedupe key: 201 then 200 with the same id; expiresAt validated', async () => {
+    const body = { title: 'Carry out paper', energy: 'low', minutes: 5, dedupeKey: 'waste:cal:2026-12-09' };
+    const first = await post('/api/quests', body);
+    expect(first.statusCode).toBe(201);
+    expect(first.json()).toMatchObject({ dedupeKey: 'waste:cal:2026-12-09', expiresAt: null });
+    const again = await post('/api/quests', body);
+    expect(again.statusCode).toBe(200);
+    expect(again.json().id).toBe(first.json().id);
+    const future = new Date(Date.now() + 3_600_000).toISOString();
+    const timed = await post('/api/quests', { title: 'Timed', energy: 'low', minutes: 5, expiresAt: future });
+    expect(timed.statusCode).toBe(201);
+    expect(timed.json().expiresAt).toBe(future);
+    const past = await post('/api/quests', { title: 'Late one', energy: 'low', minutes: 5, expiresAt: '2020-01-01T00:00:00Z' });
+    expect(past.statusCode).toBe(400);
+    expect(past.json()).toMatchObject({ error: 'invalid', message: 'expiresAt must be in the future' });
+    const naive = await post('/api/quests', { title: 'Naive', energy: 'low', minutes: 5, expiresAt: '2030-01-01T00:00:00' });
+    expect(naive.statusCode).toBe(400);
+    expect((await post('/api/quests', { title: 'Bad key', energy: 'low', minutes: 5, dedupeKey: '' })).statusCode).toBe(400);
+    expect((await post('/api/quests', { title: 'Blank key', energy: 'low', minutes: 5, dedupeKey: '   ' })).statusCode).toBe(400);
+  });
+
   it('second claim gets friendly 409', async () => {
     const a = (await post('/api/players', { name: 'A' })).json();
     const b = (await post('/api/players', { name: 'B' })).json();

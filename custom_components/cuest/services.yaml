@@ -4,6 +4,10 @@ complete_quest:
       required: false
       selector:
         text:
+    dedupe_key:
+      required: false
+      selector:
+        text:
     template_title:
       required: false
       selector:
@@ -19,6 +23,10 @@ start_quest:
       required: false
       selector:
         text:
+    dedupe_key:
+      required: false
+      selector:
+        text:
     template_title:
       required: false
       selector:
@@ -28,3 +36,42 @@ start_quest:
       selector:
         entity:
           domain: person
+add_quest:
+  fields:
+    title:
+      required: true
+      selector:
+        text:
+    minutes:
+      required: false
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 240
+          mode: box
+    xp:
+      required: false
+      default: 20
+      selector:
+        number:
+          min: 0
+          max: 200
+          mode: box
+    energy:
+      required: false
+      default: low
+      selector:
+        select:
+          options:
+            - low
+            - medium
+            - high
+    dedupe_key:
+      required: false
+      selector:
+        text:
+    expires:
+      required: false
+      selector:
+        datetime:

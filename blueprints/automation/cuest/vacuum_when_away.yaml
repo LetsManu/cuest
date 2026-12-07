@@ -1,0 +1,241 @@
+blueprint:
+  name: Cuest - vacuum while away
+  description: >
+    Starts the robot vacuum when everyone has been away for a few minutes, so
+    it never cleans around your feet. It only starts from the dock, on the
+    days you pick, outside quiet hours, not too early on weekends, and at most
+    once in a set number of hours. A leave that is too early (quiet hours, a
+    weekend morning) is picked up again when that time ends. Optionally sends
+    the robot home when someone arrives.
+  domain: automation
+  source_url: https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/vacuum_when_away.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    vacuum:
+      name: Robot vacuum
+      description: The robot vacuum to start.
+      selector:
+        entity:
+          filter:
+            domain: vacuum
+    persons:
+      name: People
+      description: Everyone who lives here. The robot starts when none of them is home.
+      selector:
+        entity:
+          filter:
+            domain: person
+          multiple: true
+    away_delay:
+      name: Away for
+      description: How long everyone must be away before the robot starts.
+      default:
+        hours: 0
+        minutes: 10
+        seconds: 0
+      selector:
+        duration:
+    days:
+      name: Days
+      description: Days on which the robot may start.
+      default: [mon, tue, wed, thu, fri, sat, sun]
+      selector:
+        select:
+          multiple: true
+          options:
+            - label: Monday
+              value: mon
+            - label: Tuesday
+              value: tue
+            - label: Wednesday
+              value: wed
+            - label: Thursday
+              value: thu
+            - label: Friday
+              value: fri
+            - label: Saturday
+              value: sat
+            - label: Sunday
+              value: sun
+    weekend_start:
+      name: Weekend start
+      description: >
+        On Saturday and Sunday the robot starts no earlier than this. If
+        everyone left earlier, it starts at this time.
+      default: "10:00:00"
+      selector:
+        time:
+    min_hours_between:
+      name: Hours between runs
+      description: The robot is started at most this often.
+      default: 20
+      selector:
+        number:
+          min: 1
+          max: 168
+          step: 1
+          unit_of_measurement: h
+    return_on_arrival:
+      name: Send home on arrival
+      description: When someone comes home while the robot is cleaning (within 3 hours), send it back to its dock.
+      default: false
+      selector:
+        boolean:
+    notify_devices:
+      name: Phones (optional)
+      description: Phones with the Home Assistant Companion app that hear when the robot starts.
+      default: []
+      selector:
+        device:
+          integration: mobile_app
+          multiple: true
+    quiet_start:
+      name: Quiet hours start
+      description: The robot does not start in quiet hours; a leave during them is picked up when they end.
+      default: "22:00:00"
+      selector:
+        time:
+    quiet_end:
+      name: Quiet hours end
+      description: End of quiet hours.
+      default: "07:00:00"
+      selector:
+        time:
+    wording:
+      name: Wording
+      description: Texts of the notification.
+      collapsed: true
+      input:
+        title:
+          name: Title
+          description: Title of the notification.
+          default: Robot is cleaning
+          selector:
+            text:
+        message:
+          name: Message
+          description: Text of the notification.
+          default: "The robot is cleaning while you're out."
+          selector:
+            text:
+mode: single
+max_exceeded: silent
+trigger_variables:
+  persons: !input persons
+triggers:
+  # Nobody home: every person has a known state that is not `home` (a zone
+  # like "Work" counts as away, `unknown` does not).
+  - trigger: template
+    id: away
+    value_template: >-
+      {{ persons | count > 0
+         and persons | select('is_state', 'home') | list | count == 0
+         and persons | select('has_value') | list | count == persons | count }}
+    for: !input away_delay
+  # F22: a leave during quiet hours or before the weekend start is picked up
+  # when that time ends.
+  - trigger: time
+    id: retry
+    at: !input weekend_start
+  - trigger: time
+    id: retry
+    at: !input quiet_end
+variables:
+  vacuum: !input vacuum
+  away_delay: !input away_delay
+  weekend_start: !input weekend_start
+  min_hours_between: !input min_hours_between
+  return_on_arrival: !input return_on_arrival
+  notify_devices: !input notify_devices
+  # Phones whose Companion app is set up and loaded. An old or removed phone
+  # has no notify service, and calling it would stop the run.
+  phones: >-
+    {% set ns = namespace(ok=[]) %}
+    {% for d in notify_devices %}
+      {% for e in device_attr(d, 'config_entries') or [] if d not in ns.ok
+         and config_entry_attr(e, 'domain') == 'mobile_app'
+         and config_entry_attr(e, 'state').value == 'loaded' %}
+        {% set ns.ok = ns.ok + [d] %}
+      {% endfor %}
+    {% endfor %}
+    {{ ns.ok }}
+  quiet_start: !input quiet_start
+  quiet_end: !input quiet_end
+  title: !input title
+  message: !input message
+  tag: "cuest-vacuum-{{ this.entity_id.split('.')[1] }}"
+  last_age_hours: >-
+    {% set last = this.attributes.last_triggered if this is not none else none %}
+    {{ ((now().timestamp() - as_timestamp(last)) / 3600) if last else none }}
+conditions:
+  # A retry needs everyone away, and away for the whole delay. It serves only
+  # a leave that has not been cleaned yet: the newest person change is later
+  # than the last start. A long absence gives one clean, not one a day.
+  - condition: template
+    value_template: >-
+      {% if trigger.id == 'away' %}true{% else %}
+        {% set delay = timedelta(hours=away_delay.hours | default(0) | int,
+           minutes=away_delay.minutes | default(0) | int,
+           seconds=away_delay.seconds | default(0) | int,
+           days=away_delay.days | default(0) | int) %}
+        {% set people = persons | map('states') | list %}
+        {% set ns = namespace(settled=true, newest=none) %}
+        {% for p in persons %}
+          {% if states[p] is none or states[p].last_changed > now() - delay %}
+            {% set ns.settled = false %}
+          {% elif ns.newest is none or states[p].last_changed > ns.newest %}
+            {% set ns.newest = states[p].last_changed %}
+          {% endif %}
+        {% endfor %}
+        {% set last = this.attributes.last_triggered if this is not none else none %}
+        {{ persons | count > 0 and 'home' not in people
+           and persons | select('has_value') | list | count == persons | count
+           and ns.settled
+           and (not last or as_timestamp(ns.newest) > as_timestamp(last)) }}
+      {% endif %}
+  - condition: state
+    entity_id: !input vacuum
+    state: [docked, idle]
+  - condition: time
+    weekday: !input days
+  - condition: template
+    value_template: >-
+      {% set n = now().strftime('%H:%M:%S') %}
+      {{ not ((quiet_start < quiet_end and quiet_start <= n < quiet_end)
+         or (quiet_start > quiet_end and (n >= quiet_start or n < quiet_end))) }}
+  - condition: template
+    value_template: "{{ now().weekday() < 5 or now().strftime('%H:%M:%S') >= weekend_start }}"
+  - condition: template
+    value_template: >-
+      {{ last_age_hours is not number or last_age_hours >= min_hours_between | float }}
+actions:
+  - action: vacuum.start
+    target:
+      entity_id: !input vacuum
+  - repeat:
+      for_each: "{{ phones }}"
+      sequence:
+        - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+          continue_on_error: true
+          data:
+            title: "{{ title }}"
+            message: "{{ message }}"
+            data:
+              tag: "{{ tag }}"
+  - if:
+      - condition: template
+        value_template: "{{ return_on_arrival }}"
+    then:
+      # A level check: someone already home when the wait begins counts too.
+      - wait_template: "{{ persons | select('is_state', 'home') | list | count > 0 }}"
+        timeout:
+          hours: 3
+        continue_on_timeout: false
+      - if:
+          - condition: template
+            value_template: "{{ is_state(vacuum, 'cleaning') }}"
+        then:
+          - action: vacuum.return_to_base
+            target:
+              entity_id: !input vacuum

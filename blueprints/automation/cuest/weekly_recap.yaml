@@ -1,0 +1,188 @@
+blueprint:
+  name: Cuest - weekly recap
+  description: >
+    Needs Cuest. Once a week (Sunday evening by default) your phone gets a
+    short look back: how many quests and how much XP this week, and the
+    hero's level. A week without quests gets a kind word. Skipped inside
+    quiet hours.
+  domain: automation
+  source_url: https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/weekly_recap.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    cuest_sensor:
+      name: Cuest open quests sensor
+      description: Cuest's open quests sensor. The week's numbers are read from it.
+      selector:
+        entity:
+          filter:
+            integration: cuest
+            domain: sensor
+    level_sensor:
+      name: Cuest level sensor (optional)
+      description: >
+        A player's Cuest level sensor, to add "Ada is level 5." Leave empty
+        to leave it out.
+      default: ""
+      selector:
+        entity:
+          filter:
+            integration: cuest
+            domain: sensor
+    weekday:
+      name: Day
+      description: Day of the recap. The week runs Monday to Sunday.
+      default: sun
+      selector:
+        select:
+          options:
+            - label: Monday
+              value: mon
+            - label: Tuesday
+              value: tue
+            - label: Wednesday
+              value: wed
+            - label: Thursday
+              value: thu
+            - label: Friday
+              value: fri
+            - label: Saturday
+              value: sat
+            - label: Sunday
+              value: sun
+    time:
+      name: Time
+      description: When the recap comes.
+      default: "19:00:00"
+      selector:
+        time:
+    notify_devices:
+      name: Phones (optional)
+      description: Phones with the Home Assistant Companion app that get the recap.
+      default: []
+      selector:
+        device:
+          integration: mobile_app
+          multiple: true
+    quiet_start:
+      name: Quiet hours start
+      description: A recap that falls inside quiet hours is skipped.
+      default: "22:00:00"
+      selector:
+        time:
+    quiet_end:
+      name: Quiet hours end
+      description: End of quiet hours.
+      default: "07:00:00"
+      selector:
+        time:
+    wording:
+      name: Wording
+      description: >
+        Texts of the recap. {quests} is the number of quests, {xp} the XP,
+        {hero} the hero line (empty without a level sensor).
+      collapsed: true
+      input:
+        title:
+          name: Title
+          description: Title of the recap.
+          default: Your week
+          selector:
+            text:
+        message:
+          name: Message
+          description: Text of the recap.
+          default: "This week: {quests} quests and {xp} XP. {hero}"
+          selector:
+            text:
+        message_one:
+          name: Message for one quest
+          description: The same when exactly one quest was finished.
+          default: "This week: 1 quest and {xp} XP. {hero}"
+          selector:
+            text:
+        hero_message:
+          name: Hero line
+          description: "{name} is the player's name, {level} the level."
+          default: "{name} is level {level}."
+          selector:
+            text:
+        quiet_message:
+          name: Quiet week message
+          description: Text when no quest was finished this week.
+          default: "A quiet week. Rest counts too."
+          selector:
+            text:
+mode: single
+max_exceeded: silent
+triggers:
+  - trigger: time
+    at: !input time
+variables:
+  cuest_sensor: !input cuest_sensor
+  level_sensor: !input level_sensor
+  notify_devices: !input notify_devices
+  # Phones whose Companion app is set up and loaded. An old or removed phone
+  # has no notify service, and calling it would stop the run.
+  phones: >-
+    {% set ns = namespace(ok=[]) %}
+    {% for d in notify_devices %}
+      {% for e in device_attr(d, 'config_entries') or [] if d not in ns.ok
+         and config_entry_attr(e, 'domain') == 'mobile_app'
+         and config_entry_attr(e, 'state').value == 'loaded' %}
+        {% set ns.ok = ns.ok + [d] %}
+      {% endfor %}
+    {% endfor %}
+    {{ ns.ok }}
+  quiet_start: !input quiet_start
+  quiet_end: !input quiet_end
+  title: !input title
+  message: !input message
+  message_one: !input message_one
+  hero_message: !input hero_message
+  quiet_message: !input quiet_message
+  quiet: >-
+    {% set n = now().strftime('%H:%M:%S') %}
+    {{ (quiet_start < quiet_end and quiet_start <= n < quiet_end)
+       or (quiet_start > quiet_end and (n >= quiet_start or n < quiet_end)) }}
+  tag: "cuest-weekly-{{ this.entity_id.split('.')[1] }}"
+  text: >-
+    {% set done = (state_attr(cuest_sensor, 'done_week') if cuest_sensor != '' else 0) | int(0) %}
+    {% set xp = (state_attr(cuest_sensor, 'xp_week') if cuest_sensor != '' else 0) | int(0) %}
+    {% set hero = '' %}
+    {% if level_sensor != '' and has_value(level_sensor) %}
+      {% set name = state_attr(level_sensor, 'player_name') %}
+      {% if name is not none and name | string | trim != '' %}
+        {% set hero = hero_message | replace('{name}', name | string | trim)
+                      | replace('{level}', states(level_sensor)) %}
+      {% endif %}
+    {% endif %}
+    {% if done == 0 %}
+      {{ quiet_message }}
+    {% else %}
+      {{ (message_one if done == 1 else message) | replace('{quests}', done | string)
+         | replace('{xp}', xp | string) | replace('{hero}', hero) | regex_replace(' +', ' ') | trim }}
+    {% endif %}
+conditions:
+  - condition: time
+    weekday: !input weekday
+  # Cuest unavailable, unknown or older than these blueprints: nothing to say.
+  - condition: template
+    value_template: "{{ cuest_sensor != '' and has_value(cuest_sensor) and state_attr(cuest_sensor, 'stats_day') is not none }}"
+  # Only this week's numbers: the sensor may still hold last week's when
+  # Cuest has published nothing since Monday.
+  - condition: template
+    value_template: "{{ state_attr(cuest_sensor, 'stats_week') == now().strftime('%G-W%V') }}"
+  - condition: template
+    value_template: "{{ not quiet }}"
+actions:
+  - repeat:
+      for_each: "{{ phones }}"
+      sequence:
+        - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+          continue_on_error: true
+          data:
+            title: "{{ title }}"
+            message: "{{ text | trim }}"
+            data:
+              tag: "{{ tag }}"

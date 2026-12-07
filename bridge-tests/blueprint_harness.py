@@ -95,6 +95,56 @@ EXAMPLES: dict[str, dict[str, dict]] = {
             "done_button": "Erledigt",
         },
     },
+    "window_open_pause_heating.yaml": {
+        "minimal": {
+            "windows": ["binary_sensor.schlafzimmer_fenster"],
+            "climates": ["climate.schlafzimmer"],
+            "room_name": "Schlafzimmer",
+        },
+        "full": {
+            "windows": ["binary_sensor.schlafzimmer_fenster", "binary_sensor.balkontuer"],
+            "climates": ["climate.schlafzimmer", "climate.schlafzimmer_2"],
+            "room_name": "Schlafzimmer",
+            "open_delay": {"hours": 0, "minutes": 1, "seconds": 0},
+            "close_delay": {"hours": 0, "minutes": 0, "seconds": 30},
+            "pause_mode": "frost",
+            "frost_temperature": 7,
+            "fallback_hvac_mode": "heat",
+            "fallback_temperature": 20,
+            "still_open_notify_after": 20,
+            "recover_hours": 6,
+            "notify_devices": ["0123456789abcdef0123456789abcdef"],
+            "quiet_start": "22:00:00",
+            "quiet_end": "07:00:00",
+            "title": "Fenster offen",
+            "message": "Im {room} ist das Fenster offen, die Heizung ruht. Sie heizt wieder, sobald es zu ist.",
+        },
+    },
+    "airing_reminder.yaml": {
+        # Both sensors are optional (one of them is needed to ever fire).
+        "minimal": {"room_name": "Schlafzimmer"},
+        "full": {
+            "room_name": "Schlafzimmer",
+            "humidity_sensor": "sensor.schlafzimmer_luftfeuchtigkeit",
+            "humidity_threshold": 65,
+            "co2_sensor": "sensor.schlafzimmer_co2",
+            "co2_threshold": 1200,
+            "windows": ["binary_sensor.schlafzimmer_fenster"],
+            "airing_minutes": 5,
+            "repeat_minutes": 45,
+            "max_reminders": 2,
+            "min_hours_between": 6,
+            "notify_devices": ["0123456789abcdef0123456789abcdef"],
+            "quiet_start": "22:00:00",
+            "quiet_end": "07:00:00",
+            "cuest_sensor": CUEST_SENSOR,
+            "credit_person": "person.you",
+            "title": "Frische Luft",
+            "first_message": "Die Luft im {room} ist dick ({reading}). 5 Minuten lüften hilft.",
+            "repeat_message": "Frische Luft fürs {room}, wann es passt.",
+            "quest_title": "{room} 5 Minuten lüften",
+        },
+    },
     "nfc_complete_quest.yaml": {
         "minimal": {"tag": "dishwasher-tag"},
         "full": {
@@ -159,11 +209,19 @@ async def add_automation(
     The first call sets up the automation integration, later calls reload it
     with all automations added so far. With starting=True the automation is
     added while Home Assistant is still starting, so `homeassistant: start`
-    triggers fire on `ha_started(hass)` as they do after a real restart.
+    triggers fire on `ha_started(hass)` as they do after a real restart. An
+    automation with the same alias is removed first (its waiting run is cut
+    off, its last_triggered restored), like a restart.
     """
     slug = slugify(alias)
     configs: list[dict] = hass.data.setdefault(_AUTOMATIONS, [])
+    restarting = starting and any(c["id"] == slug for c in configs)
     configs[:] = [c for c in configs if c["id"] != slug]
+    if restarting and "automation" in hass.config.components:
+        # A restart cuts off a waiting run. A reload keeps unchanged
+        # automations running, so remove this one first; its last state
+        # (last_triggered) is kept for restore, as after a real restart.
+        await _reload_automations(hass, configs)
     configs.append({
         "id": slug,
         "alias": alias,
@@ -178,24 +236,33 @@ async def add_automation(
     if "automation" not in hass.config.components:
         assert await async_setup_component(hass, "automation", {"automation": configs})
     else:
-        with patch(
-            "homeassistant.config.load_yaml_config_file",
-            autospec=True,
-            return_value={"automation": configs},
-        ):
-            await hass.services.async_call("automation", "reload", blocking=True)
-    await hass.async_block_till_done()
+        await _reload_automations(hass, configs)
+    # settle(), not async_block_till_done(): another automation's run may be
+    # waiting, which never "finishes" under the frozen clock.
+    await settle(hass)
     entity_id = f"automation.{slug}"
     state = hass.states.get(entity_id)
     assert state is not None and state.state == "on", state
     return entity_id
 
 
+async def _reload_automations(hass: HomeAssistant, configs: list[dict]) -> None:
+    with patch(
+        "homeassistant.config.load_yaml_config_file",
+        autospec=True,
+        return_value={"automation": configs},
+    ):
+        await hass.services.async_call("automation", "reload", blocking=True)
+
+
 async def ha_started(hass: HomeAssistant) -> None:
-    """Finish a start begun with add_automation(..., starting=True)."""
+    """Finish a start begun with add_automation(..., starting=True).
+
+    Uses settle(): a start run may wait (for sensors to report back).
+    """
     hass.set_state(CoreState.running)
     hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
-    await hass.async_block_till_done()
+    await settle(hass)
 
 
 def mock_phone(hass: HomeAssistant, name: str = "Test Phone") -> tuple[str, list[ServiceCall]]:

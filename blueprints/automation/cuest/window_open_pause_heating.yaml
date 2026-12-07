@@ -1,0 +1,354 @@
+blueprint:
+  name: Cuest - pause heating while a window is open
+  description: >
+    When a window stays open for a moment, the room's thermostats rest (off,
+    or down to a frost-safe temperature). When all windows are closed again,
+    each thermostat goes back to what it did before. If Home Assistant
+    restarts during a pause, the heating still comes back once the windows
+    are closed. Heating that was already off is left alone, so nothing
+    happens in summer. This automation only talks to climate entities.
+  domain: automation
+  source_url: https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/window_open_pause_heating.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    windows:
+      name: Windows
+      description: Window (or balcony door) contact sensors of the room. On = open.
+      selector:
+        entity:
+          filter:
+            domain: binary_sensor
+          multiple: true
+    climates:
+      name: Thermostats
+      description: The room's thermostats (climate entities).
+      selector:
+        entity:
+          filter:
+            domain: climate
+          multiple: true
+    room_name:
+      name: Room name
+      description: Fills {room} in the message, for example "Schlafzimmer".
+      selector:
+        text:
+    open_delay:
+      name: Open for
+      description: How long a window must be open before the heating rests.
+      default:
+        hours: 0
+        minutes: 1
+        seconds: 0
+      selector:
+        duration:
+    close_delay:
+      name: Closed for
+      description: How long all windows must be closed before the heating comes back.
+      default:
+        hours: 0
+        minutes: 0
+        seconds: 30
+      selector:
+        duration:
+    pause_mode:
+      name: While open
+      description: >
+        Off switches the thermostats off. Frost keeps them on at the frost
+        temperature, which suits thermostats that should never be fully off.
+      default: "off"
+      selector:
+        select:
+          options:
+            - label: "Off"
+              value: "off"
+            - label: Frost temperature
+              value: frost
+    frost_temperature:
+      name: Frost temperature
+      description: Target temperature while a window is open (Frost only).
+      default: 7
+      selector:
+        number:
+          min: 5
+          max: 15
+          step: 0.5
+          unit_of_measurement: °C
+    fallback_hvac_mode:
+      name: Mode after a restart
+      description: >
+        After a restart during a pause, the saved modes are gone. Resting
+        thermostats then get this mode (Off) or the temperature below (Frost).
+      default: heat
+      selector:
+        select:
+          options:
+            - heat
+            - auto
+            - heat_cool
+    fallback_temperature:
+      name: Temperature after a restart
+      description: Target temperature for resting thermostats after a restart (Frost only).
+      default: 20
+      selector:
+        number:
+          min: 5
+          max: 30
+          step: 0.5
+          unit_of_measurement: °C
+    still_open_notify_after:
+      name: Tell me after (minutes)
+      description: >
+        Send one message when the window is still open after this many
+        minutes. 0 = never.
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 240
+          step: 5
+          unit_of_measurement: min
+    recover_hours:
+      name: Restart recovery (hours)
+      description: >
+        After a restart, bring resting thermostats back only if this
+        automation last ran within this many hours. 0 = never.
+      default: 6
+      selector:
+        number:
+          min: 0
+          max: 24
+          step: 1
+          unit_of_measurement: h
+    notify_devices:
+      name: Phones (optional)
+      description: Phones with the Home Assistant Companion app that get the message.
+      default: []
+      selector:
+        device:
+          integration: mobile_app
+          multiple: true
+    quiet_start:
+      name: Quiet hours start
+      description: A message that falls inside quiet hours is skipped.
+      default: "22:00:00"
+      selector:
+        time:
+    quiet_end:
+      name: Quiet hours end
+      description: End of quiet hours.
+      default: "07:00:00"
+      selector:
+        time:
+    wording:
+      name: Wording
+      description: Texts of the message.
+      collapsed: true
+      input:
+        title:
+          name: Title
+          description: Title of the message.
+          default: Window open
+          selector:
+            text:
+        message:
+          name: Message
+          description: Text of the message. {room} = the room name.
+          default: "The {room} window is open, so its heating is resting. It picks up again when the window closes."
+          selector:
+            text:
+mode: single
+max_exceeded: silent
+triggers:
+  - trigger: state
+    id: open
+    entity_id: !input windows
+    to: "on"
+    for: !input open_delay
+  - trigger: homeassistant
+    id: start
+    event: start
+variables:
+  windows: !input windows
+  climates: !input climates
+  room_name: !input room_name
+  pause_mode: !input pause_mode
+  frost_temperature: !input frost_temperature
+  fallback_hvac_mode: !input fallback_hvac_mode
+  fallback_temperature: !input fallback_temperature
+  still_open_notify_after: !input still_open_notify_after
+  recover_hours: !input recover_hours
+  notify_devices: !input notify_devices
+  quiet_start: !input quiet_start
+  quiet_end: !input quiet_end
+  title: !input title
+  message: !input message
+  tag: "cuest-heating-{{ this.entity_id.split('.')[1] }}"
+  frost: "{{ pause_mode == 'frost' }}"
+  started: "{{ now().timestamp() }}"
+  # Thermostats that heat now: their mode and target are saved for later.
+  # In Frost mode only those above the frost temperature need a rest.
+  saved: >-
+    {% set ns = namespace(out=[]) %}
+    {% for c in climates if states(c) not in ['off', 'unavailable', 'unknown'] %}
+      {% set t = state_attr(c, 'temperature') %}
+      {% if not frost or (t is number and t > frost_temperature | float) %}
+        {% set ns.out = ns.out + [{'entity': c, 'mode': states(c), 'temp': t}] %}
+      {% endif %}
+    {% endfor %}
+    {{ ns.out }}
+  last_age_hours: >-
+    {% set last = this.attributes.last_triggered if this is not none else none %}
+    {{ ((now().timestamp() - as_timestamp(last)) / 3600) if last else none }}
+conditions:
+  # open: something to rest (nothing in summer). start: only shortly after
+  # this automation ran (its pause may have been cut off by the restart).
+  - condition: template
+    value_template: >-
+      {% if trigger.id == 'open' %}
+        {{ saved | count > 0 }}
+      {% else %}
+        {{ recover_hours | float > 0 and last_age_hours is number
+           and last_age_hours < recover_hours | float }}
+      {% endif %}
+actions:
+  - if:
+      - condition: template
+        value_template: "{{ trigger.id == 'start' }}"
+    then:
+      # Zigbee sensors report back a little after Home Assistant starts.
+      - wait_template: >-
+          {{ (windows + climates) | select('is_state', ['unavailable', 'unknown'])
+             | list | count == 0 }}
+        timeout:
+          minutes: 5
+        continue_on_timeout: true
+      - &wait_closed
+        repeat:
+          sequence:
+            - wait_template: "{{ windows | select('is_state', 'on') | list | count == 0 }}"
+            - delay: !input close_delay
+          until:
+            - condition: template
+              value_template: "{{ windows | select('is_state', 'on') | list | count == 0 }}"
+      # The saved modes did not survive the restart: thermostats still in the
+      # resting state get the fallback.
+      - repeat:
+          for_each: "{{ climates }}"
+          sequence:
+            - if:
+                - condition: template
+                  value_template: >-
+                    {{ frost and (state_attr(repeat.item, 'temperature') | float(-100))
+                       == frost_temperature | float }}
+              then:
+                - action: climate.set_temperature
+                  continue_on_error: true
+                  target:
+                    entity_id: "{{ repeat.item }}"
+                  data:
+                    temperature: "{{ fallback_temperature }}"
+            - if:
+                - condition: template
+                  value_template: "{{ not frost and is_state(repeat.item, 'off') }}"
+              then:
+                - action: climate.set_hvac_mode
+                  continue_on_error: true
+                  target:
+                    entity_id: "{{ repeat.item }}"
+                  data:
+                    hvac_mode: "{{ fallback_hvac_mode }}"
+      # The message of the run the restart cut off may still be on the phones.
+      - &clear
+        if:
+          - condition: template
+            value_template: >-
+              {{ still_open_notify_after | int > 0
+                 and (trigger.id == 'start'
+                      or now().timestamp() - started >= still_open_notify_after | int * 60) }}
+        then:
+          - repeat:
+              for_each: "{{ notify_devices }}"
+              sequence:
+                - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+                  data:
+                    message: clear_notification
+                    data:
+                      tag: "{{ tag }}"
+      - stop: Heating is back after a restart.
+  # Rest the heating.
+  - repeat:
+      for_each: "{{ saved }}"
+      sequence:
+        - if:
+            - condition: template
+              value_template: "{{ frost }}"
+          then:
+            - action: climate.set_temperature
+              continue_on_error: true
+              target:
+                entity_id: "{{ repeat.item.entity }}"
+              data:
+                temperature: "{{ frost_temperature }}"
+          else:
+            - action: climate.set_hvac_mode
+              continue_on_error: true
+              target:
+                entity_id: "{{ repeat.item.entity }}"
+              data:
+                hvac_mode: "off"
+  # One message if the window is still open after a while.
+  - if:
+      - condition: template
+        value_template: "{{ still_open_notify_after | int > 0 }}"
+    then:
+      - wait_template: "{{ windows | select('is_state', 'on') | list | count == 0 }}"
+        timeout:
+          minutes: "{{ still_open_notify_after | int }}"
+        continue_on_timeout: true
+      - if:
+          - condition: template
+            value_template: >-
+              {% set n = now().strftime('%H:%M:%S') %}
+              {% set quiet = (quiet_start < quiet_end and quiet_start <= n < quiet_end)
+                 or (quiet_start > quiet_end and (n >= quiet_start or n < quiet_end)) %}
+              {{ not wait.completed and not quiet }}
+        then:
+          - repeat:
+              for_each: "{{ notify_devices }}"
+              sequence:
+                - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+                  data:
+                    title: "{{ title }}"
+                    message: "{{ message | replace('{room}', room_name) }}"
+                    data:
+                      tag: "{{ tag }}"
+  # Level check, not an edge: windows closed before this point count too.
+  - *wait_closed
+  # Restore what was saved, unless someone changed it by hand meanwhile.
+  - repeat:
+      for_each: "{{ saved }}"
+      sequence:
+        - if:
+            - condition: template
+              value_template: >-
+                {{ frost and (state_attr(repeat.item.entity, 'temperature') | float(-100))
+                   == frost_temperature | float }}
+          then:
+            - action: climate.set_temperature
+              continue_on_error: true
+              target:
+                entity_id: "{{ repeat.item.entity }}"
+              data:
+                temperature: "{{ repeat.item.temp }}"
+        - if:
+            - condition: template
+              value_template: "{{ not frost and is_state(repeat.item.entity, 'off') }}"
+          then:
+            - action: climate.set_hvac_mode
+              continue_on_error: true
+              target:
+                entity_id: "{{ repeat.item.entity }}"
+              data:
+                hvac_mode: "{{ repeat.item.mode }}"
+  - *clear

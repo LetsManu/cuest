@@ -52,7 +52,13 @@ CUEST_ONLY = {"nfc_complete_quest.yaml", "button_complete_quest.yaml"}
 #   notify_first: a reminder (a notify step that is not clear_notification)
 #   precedes the first cuest.add_quest step (the quest is added right after
 #   the first reminder, later reminders follow it).
-ORDER_RULES = {"laundry_done_reminder.yaml": "notify_first"}
+ORDER_RULES = {
+    "laundry_done_reminder.yaml": "notify_first",
+    # Same shape as laundry: repeat rounds whose stop branch clears the
+    # notification and then completes the quest, so a clear (plain) follows
+    # add_quest in document order. At run time the reminder still comes first.
+    "airing_reminder.yaml": "notify_first",
+}
 
 FILES = blueprint_files()
 

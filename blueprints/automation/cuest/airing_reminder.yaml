@@ -1,0 +1,375 @@
+blueprint:
+  name: Cuest - airing reminder
+  description: >
+    When a room's humidity or CO2 stays high for 10 minutes, this reminds you
+    to air it for a few minutes, and once more later if needed. Opening a
+    window long enough (or the air getting fresh again) ends the reminders.
+    Reminders that fall in quiet hours wait for the morning. With Cuest, the
+    first reminder also adds a small quest that completes itself when the
+    window has been open long enough. Pick a humidity sensor, a CO2 sensor,
+    or both.
+  domain: automation
+  source_url: https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/airing_reminder.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    room_name:
+      name: Room name
+      description: Fills {room} in the texts and names the quest key, for example "Schlafzimmer".
+      selector:
+        text:
+    humidity_sensor:
+      name: Humidity sensor (optional)
+      description: The room's humidity sensor (%). Pick this, a CO2 sensor, or both.
+      default: ""
+      selector:
+        entity:
+          filter:
+            domain: sensor
+            device_class: humidity
+    humidity_threshold:
+      name: Humidity threshold
+      description: Remind when the humidity stays above this for 10 minutes.
+      default: 65
+      selector:
+        number:
+          min: 40
+          max: 95
+          step: 1
+          unit_of_measurement: "%"
+    co2_sensor:
+      name: CO2 sensor (optional)
+      description: The room's CO2 sensor (ppm). Pick this, a humidity sensor, or both.
+      default: ""
+      selector:
+        entity:
+          filter:
+            domain: sensor
+            device_class: carbon_dioxide
+    co2_threshold:
+      name: CO2 threshold
+      description: Remind when CO2 stays above this for 10 minutes.
+      default: 1200
+      selector:
+        number:
+          min: 600
+          max: 5000
+          step: 50
+          unit_of_measurement: ppm
+    windows:
+      name: Windows (optional)
+      description: >
+        Window contact sensors of the room. No reminder while one is open; a
+        window open for the airing time ends the reminders and completes the
+        quest.
+      default: []
+      selector:
+        entity:
+          filter:
+            domain: binary_sensor
+          multiple: true
+    airing_minutes:
+      name: Airing time (minutes)
+      description: How long a window must be open to count as aired.
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 60
+          step: 1
+          unit_of_measurement: min
+    repeat_minutes:
+      name: Repeat after (minutes)
+      description: Minutes between reminders.
+      default: 45
+      selector:
+        number:
+          min: 5
+          max: 240
+          step: 5
+          unit_of_measurement: min
+    max_reminders:
+      name: Max reminders
+      description: The most reminders per round, the first one included.
+      default: 2
+      selector:
+        number:
+          min: 1
+          max: 5
+          step: 1
+          mode: box
+    min_hours_between:
+      name: Hours between rounds
+      description: A new round of reminders starts at most this often.
+      default: 6
+      selector:
+        number:
+          min: 1
+          max: 24
+          step: 1
+          unit_of_measurement: h
+    notify_devices:
+      name: Phones (optional)
+      description: Phones with the Home Assistant Companion app that get the reminders.
+      default: []
+      selector:
+        device:
+          integration: mobile_app
+          multiple: true
+    quiet_start:
+      name: Quiet hours start
+      description: Reminders that fall inside quiet hours wait until quiet hours end.
+      default: "22:00:00"
+      selector:
+        time:
+    quiet_end:
+      name: Quiet hours end
+      description: End of quiet hours.
+      default: "07:00:00"
+      selector:
+        time:
+    cuest_sensor:
+      name: Cuest open quests sensor (optional)
+      description: >
+        Pick Cuest's open quests sensor to add a Cuest quest for the airing.
+        Leave empty to only send reminders.
+      default: ""
+      selector:
+        entity:
+          filter:
+            integration: cuest
+            domain: sensor
+    credit_person:
+      name: Credit person (optional)
+      description: Who gets the XP when the airing completes the quest. Empty = Cuest's first player.
+      default: ""
+      selector:
+        entity:
+          filter:
+            domain: person
+    wording:
+      name: Wording
+      description: Texts of the reminders and the quest.
+      collapsed: true
+      input:
+        title:
+          name: Title
+          description: Title of the reminders.
+          default: Fresh air
+          selector:
+            text:
+        first_message:
+          name: First message
+          description: >
+            Text of the first reminder. {room} = the room name, {reading} =
+            the reading, for example "68 %" or "1350 ppm".
+          default: "The {room} air is a bit heavy ({reading}). 5 minutes with the window open helps."
+          selector:
+            text:
+        repeat_message:
+          name: Repeat message
+          description: Text of the later reminders. {room} = the room name.
+          default: "Fresh air for the {room} whenever it suits you."
+          selector:
+            text:
+        quest_title:
+          name: Quest title
+          description: Title of the Cuest quest. {room} = the room name.
+          default: "Air the {room} for 5 minutes"
+          selector:
+            text:
+mode: single
+max_exceeded: silent
+trigger_variables:
+  humidity_sensor: !input humidity_sensor
+  humidity_threshold: !input humidity_threshold
+  co2_sensor: !input co2_sensor
+  co2_threshold: !input co2_threshold
+triggers:
+  # Template triggers, so an empty sensor input is fine. Only numbers count:
+  # unavailable or unknown never fires, and coming back from them starts the
+  # 10 minutes afresh.
+  - trigger: template
+    id: humidity
+    value_template: >-
+      {{ humidity_sensor != '' and is_number(states(humidity_sensor))
+         and states(humidity_sensor) | float > humidity_threshold | float }}
+    for:
+      minutes: 10
+  - trigger: template
+    id: co2
+    value_template: >-
+      {{ co2_sensor != '' and is_number(states(co2_sensor))
+         and states(co2_sensor) | float > co2_threshold | float }}
+    for:
+      minutes: 10
+variables:
+  room_name: !input room_name
+  windows: !input windows
+  airing_minutes: !input airing_minutes
+  repeat_minutes: !input repeat_minutes
+  max_reminders: !input max_reminders
+  min_hours_between: !input min_hours_between
+  notify_devices: !input notify_devices
+  quiet_start: !input quiet_start
+  quiet_end: !input quiet_end
+  cuest_sensor: !input cuest_sensor
+  credit_person: !input credit_person
+  title: !input title
+  first_message: !input first_message
+  repeat_message: !input repeat_message
+  quest_title: !input quest_title
+  use_cuest: "{{ cuest_sensor != '' and has_value(cuest_sensor) }}"
+  tag: "cuest-airing-{{ this.entity_id.split('.')[1] }}"
+  # The reading that fired: its sensor, threshold and the "fresh again" level.
+  sensor: "{{ co2_sensor if trigger.id == 'co2' else humidity_sensor }}"
+  fresh_below: "{{ (co2_threshold if trigger.id == 'co2' else humidity_threshold) | float - 5 }}"
+  value: "{{ states(sensor) | float(none) if sensor != '' else none }}"
+  reading_text: >-
+    {% if value is number %}{{ value | round(0) | int }} {{ 'ppm' if trigger.id == 'co2' else '%' }}{% endif %}
+  last_age_hours: >-
+    {% set last = this.attributes.last_triggered if this is not none else none %}
+    {{ ((now().timestamp() - as_timestamp(last)) / 3600) if last else none }}
+  # The first reminder (and the quest) comes now, or at the end of quiet hours.
+  first_at: >-
+    {% set n = now().strftime('%H:%M:%S') %}
+    {% set quiet = (quiet_start < quiet_end and quiet_start <= n < quiet_end)
+       or (quiet_start > quiet_end and (n >= quiet_start or n < quiet_end)) %}
+    {% if quiet %}
+      {% set end = today_at(quiet_end) %}
+      {{ (end if end > now() else end + timedelta(days=1)).isoformat() }}
+    {% else %}
+      {{ now().isoformat() }}
+    {% endif %}
+  run_key: "airing:{{ room_name | slugify }}:{{ as_datetime(first_at).strftime('%Y-%m-%dT%H') }}"
+  quest_expires: "{{ (as_datetime(first_at) + timedelta(hours=6)).isoformat() }}"
+  quest_title_text: >-
+    {% set t = (quest_title or '') | string | replace('{room}', room_name) | trim %}
+    {% if t == '' %}{% set t = 'Air the ' ~ room_name ~ ' for 5 minutes' %}{% endif %}
+    {{ t[:120] | trim }}
+  complete_data: >-
+    {% set d = {'dedupe_key': run_key} %}
+    {% if credit_person %}{% set d = dict(d, person=credit_person) %}{% endif %}
+    {{ d }}
+conditions:
+  - condition: template
+    value_template: "{{ value is number }}"
+  - condition: template
+    value_template: "{{ windows | select('is_state', 'on') | list | count == 0 }}"
+  - condition: template
+    value_template: >-
+      {{ last_age_hours is not number or last_age_hours >= min_hours_between | float }}
+actions:
+  - repeat:
+      count: "{{ max_reminders | int }}"
+      sequence:
+        - variables:
+            reminder: "{{ repeat.index }}"
+            quiet: >-
+              {% set n = now().strftime('%H:%M:%S') %}
+              {{ (quiet_start < quiet_end and quiet_start <= n < quiet_end)
+                 or (quiet_start > quiet_end and (n >= quiet_start or n < quiet_end)) }}
+        # Quiet hours: wait for the morning, but still watch the window and
+        # the air.
+        - if:
+            - condition: template
+              value_template: "{{ quiet }}"
+          then:
+            - wait_for_trigger:
+                - trigger: time
+                  id: quiet_end
+                  at: !input quiet_end
+                - &stop_aired
+                  # A level check (now() re-checks it every minute): a
+                  # window opened before this wait began counts too.
+                  trigger: template
+                  id: aired
+                  value_template: >-
+                    {% set ns = namespace(aired=false) %}
+                    {% for w in windows if is_state(w, 'on') and states[w] is not none
+                       and states[w].last_changed <= now() - timedelta(minutes=airing_minutes | int) %}
+                      {% set ns.aired = true %}
+                    {% endfor %}
+                    {{ ns.aired }}
+                - &stop_fresh
+                  trigger: template
+                  id: fresh
+                  value_template: >-
+                    {{ is_number(states(sensor)) and states(sensor) | float < fresh_below | float }}
+                  for:
+                    minutes: 10
+            - variables:
+                outcome: "{{ wait.trigger.id if wait.trigger is not none else 'none' }}"
+                quest_added: "{{ reminder | int > 1 }}"
+            - if:
+                - condition: template
+                  value_template: "{{ outcome in ['aired', 'fresh'] }}"
+              then: &handled
+                - repeat:
+                    for_each: "{{ notify_devices }}"
+                    sequence:
+                      - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+                        data:
+                          message: clear_notification
+                          data:
+                            tag: "{{ tag }}"
+                - if:
+                    - condition: template
+                      value_template: "{{ use_cuest and outcome == 'aired' and quest_added }}"
+                  then:
+                    - action: cuest.complete_quest
+                      continue_on_error: true
+                      data: "{{ complete_data }}"
+                - stop: The room has fresh air.
+        # Right before a reminder: aired already, or fresh air already?
+        - variables:
+            outcome: >-
+              {% set ns = namespace(aired=false) %}
+              {% for w in windows if is_state(w, 'on') and states[w] is not none
+                 and states[w].last_changed <= now() - timedelta(minutes=airing_minutes | int) %}
+                {% set ns.aired = true %}
+              {% endfor %}
+              {% if ns.aired %}aired{% elif reminder | int > 1 and is_number(states(sensor))
+                 and states(sensor) | float < fresh_below | float %}fresh{% else %}none{% endif %}
+            quest_added: "{{ reminder | int > 1 }}"
+        - if:
+            - condition: template
+              value_template: "{{ outcome in ['aired', 'fresh'] }}"
+          then: *handled
+        - repeat:
+            for_each: "{{ notify_devices }}"
+            sequence:
+              - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+                data:
+                  title: "{{ title }}"
+                  message: >-
+                    {% if reminder | int == 1 %}{{ first_message | replace('{room}', room_name) | replace('{reading}', reading_text) }}{% else %}{{ repeat_message | replace('{room}', room_name) }}{% endif %}
+                  data:
+                    tag: "{{ tag }}"
+        # F1: the quest comes after the first reminder.
+        - if:
+            - condition: template
+              value_template: "{{ reminder | int == 1 and use_cuest }}"
+          then:
+            - action: cuest.add_quest
+              continue_on_error: true
+              data:
+                title: "{{ quest_title_text }}"
+                minutes: 5
+                xp: 10
+                energy: low
+                dedupe_key: "{{ run_key }}"
+                expires: "{{ quest_expires }}"
+        - wait_for_trigger:
+            - *stop_aired
+            - *stop_fresh
+          timeout:
+            minutes: "{{ repeat_minutes | int }}"
+          continue_on_timeout: true
+        - variables:
+            outcome: "{{ wait.trigger.id if wait.trigger is not none else 'none' }}"
+            quest_added: true
+        - if:
+            - condition: template
+              value_template: "{{ outcome in ['aired', 'fresh'] }}"
+          then: *handled

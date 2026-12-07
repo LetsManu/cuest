@@ -244,6 +244,156 @@ done_button: Erledigt
 cuest_sensor: sensor.cuest_open_quests
 ```
 
+## Heating: pause while a window is open
+
+[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FLetsManu%2Fcuest%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcuest%2Fwindow_open_pause_heating.yaml)
+
+Import URL:
+`https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/window_open_pause_heating.yaml`
+
+When a window of the room stays open for **Open for** (1 minute), the room's
+thermostats rest: they switch off, or with **While open** set to *Frost
+temperature* they go down to 7 °C. When all windows of the room have been
+closed for **Closed for** (30 seconds), each thermostat goes back to the mode
+(or target temperature) it had before. Thermostats that were already off are
+left alone, so in summer nothing happens at all. If you changed a thermostat
+by hand while the window was open, your change stays.
+
+Pick the room's window contact sensors and its thermostats (climate
+entities). The automation only talks to these thermostats and never to
+anything else on the radiators, such as heat cost allocators. A window sensor
+that stops reporting (for example an empty battery) counts as closed, so the
+heating never stays off because of it.
+
+Thermostats with their own window detection can keep it on; switch it off if they fight.
+
+**Optional message:** with **Tell me after** set (for example 20 minutes)
+and a phone picked, you get one message if the window is still open after
+that time: "The Schlafzimmer window is open, so its heating is resting. It
+picks up again when the window closes." It is removed from the phone when the
+heating comes back. In quiet hours it is skipped.
+
+**After a restart:** a pause that a Home Assistant restart cuts off is not
+lost. When Home Assistant starts and this automation last ran less than
+**Restart recovery** hours (6) ago, it waits up to 5 minutes for the window
+sensors to report back, then until all windows are closed. Thermostats that
+are still resting then get **Mode after a restart** (heat), or in Frost mode
+**Temperature after a restart** (20 °C). The modes saved before the restart
+are gone, so this has one limit: a thermostat that was already off before the
+window opened is switched on too, if Home Assistant restarts within those
+hours. Frost mode does not have this problem (only thermostats at exactly the
+frost temperature count as resting). Set **Restart recovery** to 0 to switch
+recovery off. In summer it never runs, because the automation has not run
+for months.
+
+**Without Cuest and with Cuest:** this blueprint has no quest; it is the same
+either way.
+
+| Input | What it does | Default |
+|---|---|---|
+| Windows | Window contact sensors of the room. | required |
+| Thermostats | Climate entities of the room. | required |
+| Room name | Fills `{room}` in the message. | required |
+| Open for | How long a window must be open before the heating rests. | 1 minute |
+| Closed for | How long all windows must be closed before it comes back. | 30 seconds |
+| While open | Off, or Frost temperature. | Off |
+| Frost temperature | Target while a window is open (Frost). | 7 °C |
+| Mode after a restart | Mode for resting thermostats after a restart (Off). | heat |
+| Temperature after a restart | Target for resting thermostats after a restart (Frost). | 20 °C |
+| Tell me after (minutes) | One message while still open, 0 = never. | 0 |
+| Restart recovery (hours) | Bring resting heating back after a restart within this time, 0 = never. | 6 |
+| Phones (optional) | Phones that get the message. | none |
+| Quiet hours start / end | No message in between. | 22:00 / 07:00 |
+| Wording | Title and message. `{room}` is the room name. | English texts |
+
+Example inputs in German (Wording section):
+
+```yaml
+windows: [binary_sensor.schlafzimmer_fenster]
+climates: [climate.schlafzimmer]
+room_name: Schlafzimmer
+pause_mode: frost
+still_open_notify_after: 20
+title: Fenster offen
+message: "Im {room} ist das Fenster offen, die Heizung ruht. Sie heizt wieder, sobald es zu ist."
+```
+
+## Fresh air: airing reminder
+
+[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FLetsManu%2Fcuest%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcuest%2Fairing_reminder.yaml)
+
+Import URL:
+`https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/airing_reminder.yaml`
+
+When the humidity or the CO2 of a room stays above its threshold for 10
+minutes, this blueprint sends "The Schlafzimmer air is a bit heavy (68 %). 5
+minutes with the window open helps." If nothing changes, "Fresh air for the
+Schlafzimmer whenever it suits you." follows after **Repeat after** minutes, at
+most **Max reminders** times in all. A new round starts at most every **Hours
+between rounds** (6).
+
+**Sensors.** Pick a humidity sensor, a CO2 sensor, or both; each one is
+optional, but without either nothing ever happens. A reading that is
+`unavailable` or `unknown` never counts, and when a sensor comes back the 10
+minutes start afresh. The reading in the message is the one that fired:
+humidity in % (whole numbers), CO2 in ppm.
+
+**What ends the reminders:**
+
+- a window of the room open for **Airing time** (5 minutes), also if it was
+  opened shortly before a reminder. A shorter airing does not count. With
+  Cuest, this completes the quest.
+- the reading dropping 5 below its threshold for 10 minutes (below 60 % with
+  the default 65 %), or already being that low when a repeat is due.
+
+No round starts while a window of the room is open. Without window sensors,
+only the reminders are sent and the quest stays for you to finish in Cuest.
+
+**Quiet hours:** a reminder that falls in quiet hours waits until they end. A
+bedroom that gets stuffy at 02:00 gets its reminder at 07:00. If the room was
+aired or the air got fresh during the night, no reminder and no quest come in
+the morning.
+
+**Without Cuest:** only the reminders. Airing clears them from your phones.
+
+**With Cuest:** the first reminder also adds the quest "Air the Schlafzimmer
+for 5 minutes" (5 minutes, 10 XP) with the key `airing:<room>:<hour>`, for
+example `airing:schlafzimmer:2026-12-08T09`. It quietly goes away after 6
+hours. When the window has been open long enough while the reminders run,
+the quest completes itself, credited to **Credit person** (or Cuest's first
+player).
+
+| Input | What it does | Default |
+|---|---|---|
+| Room name | Fills `{room}` and names the quest key. | required |
+| Humidity sensor (optional) | The room's humidity sensor. | empty |
+| Humidity threshold | Remind above this for 10 minutes. | 65 % |
+| CO2 sensor (optional) | The room's CO2 sensor. | empty |
+| CO2 threshold | Remind above this for 10 minutes. | 1200 ppm |
+| Windows (optional) | Window contact sensors of the room. | none |
+| Airing time (minutes) | How long a window must be open to count. | 5 |
+| Repeat after (minutes) | Minutes between reminders. | 45 |
+| Max reminders | Most reminders per round, the first included. | 2 |
+| Hours between rounds | A new round starts at most this often. | 6 |
+| Phones (optional) | Phones that get the reminders. | none |
+| Quiet hours start / end | Reminders wait until the end. | 22:00 / 07:00 |
+| Cuest open quests sensor (optional) | Turns on the Cuest quest. | empty |
+| Credit person (optional) | Who gets the XP for a self-completed quest. | first Cuest player |
+| Wording | Title, messages and quest title. `{room}` is the room name, `{reading}` the reading. | English texts |
+
+Example inputs in German (Wording section):
+
+```yaml
+room_name: Schlafzimmer
+co2_sensor: sensor.schlafzimmer_co2
+windows: [binary_sensor.schlafzimmer_fenster]
+title: Frische Luft
+first_message: "Die Luft im {room} ist dick ({reading}). 5 Minuten lüften hilft."
+repeat_message: "Frische Luft fürs {room}, wann es passt."
+quest_title: "{room} 5 Minuten lüften"
+cuest_sensor: sensor.cuest_open_quests
+```
+
 ## Finish a quest with an NFC tag
 
 [![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FLetsManu%2Fcuest%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcuest%2Fnfc_complete_quest.yaml)

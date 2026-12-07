@@ -350,12 +350,30 @@ async def test_weekly_german_wording(blueprints, freezer) -> None:
     ]
 
 
-async def test_weekly_hero_in_the_middle(blueprints, freezer) -> None:
+@pytest.mark.parametrize("message,expected", [
+    ("{hero} This week: {quests} quests and {xp} XP.", "This week: 12 quests and 340 XP."),
+    ("A {hero} B", "A B"),
+])
+async def test_weekly_empty_hero_leaves_no_extra_spaces(blueprints, freezer, message,
+                                                        expected) -> None:
     hass = blueprints
-    phone = await _weekly(hass, freezer, level=False,
-                          message="{hero} This week: {quests} quests and {xp} XP.")
+    phone = await _weekly(hass, freezer, level=False, message=message)
     await at(hass, freezer, "2026-12-13 19:00")
-    assert _notes(phone) == ["This week: 12 quests and 340 XP."]
+    assert _notes(phone) == [expected]
+
+
+@pytest.mark.parametrize("sunday,stats_week,sends", [
+    # 2027-01-03 belongs to ISO week 2026-W53 (ISO year 2026, calendar year 2027).
+    ("2027-01-03", "2026-W53", True),
+    ("2027-01-03", "2027-W01", False),
+    ("2026-12-27", "2026-W52", True),
+])
+async def test_weekly_iso_year_edges(blueprints, freezer, sunday, stats_week, sends) -> None:
+    hass = blueprints
+    phone = await _weekly(hass, freezer, start=f"{sunday} 12:00")
+    set_cuest_state(hass, stats_week=stats_week)
+    await at(hass, freezer, f"{sunday} 19:00")
+    assert _notes(phone) == (["This week: 12 quests and 340 XP. Ada is level 5."] if sends else [])
 
 
 async def test_weekly_old_phone_and_no_phones(blueprints, freezer, caplog) -> None:

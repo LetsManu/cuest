@@ -351,7 +351,7 @@ git commit -m "feat(blueprints): evening wind-down and daily device care digest"
 
 **Files:**
 - Create: `blueprints/automation/cuest/daily_quest_nudge.yaml`, `weekly_recap.yaml`, `bridge-tests/test_bp_daily.py`
-- Modify: `bridge-tests/blueprint_harness.py`, `docs/automations.md` (two sections + "Cuest only" note), `README.md` (status "Plans 1–6 implemented"; line "House automations (blueprints): docs/automations.md"), `docs/install-home-assistant.md` (Part 5 "House automations" paragraph with the link), `docs/superpowers/specs/2026-11-24-cuest-design.md` (Status line "Plans 1–6"; §2.9 replace "HA automations creating quests" in *considered but not chosen* with a line under §2.10: "HA automations can add quests with `cuest.add_quest` (plan 6 blueprints)")
+- Modify: `bridge-tests/blueprint_harness.py`, `docs/automations.md` (two sections + "Cuest only" note), `README.md` (status "Plans 1–6 implemented"; line "House automations (blueprints): docs/automations.md"), `docs/install-home-assistant.md` (new "## House automations" section with the link, before "Optional: finish a quest with an NFC tag"), `docs/superpowers/specs/2026-11-24-cuest-design.md` (Status line "Plans 1–6"; §2.9 replace "HA automations creating quests" in *considered but not chosen* with a line under §2.10: "HA automations can add quests with `cuest.add_quest` (plan 6 blueprints)")
 
 **Interfaces:**
 - Consumes: Task 2 attributes `quest_of_day`, `quests`, `done_today`, `stats_day`, `done_week`, `xp_week`.

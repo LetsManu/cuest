@@ -10,12 +10,14 @@ stays put while someone is working on it.
 
 **Set up with Home Assistant:** [docs/install-home-assistant.md](docs/install-home-assistant.md)
 
-**Status: Plans 1–5 implemented.** The server, the Home Assistant integration,
+**Status: Plans 1–6 implemented.** The server, the Home Assistant integration,
 the sidebar app with the shop, and the game layer (bonuses, streaks, energy
 dice, power sprints, loot and the collection book) are in place, plus the
-Arcane Hearth dashboard cards.
+Arcane Hearth dashboard cards and the house automation blueprints.
 
 Arcane Hearth dashboard cards: [docs/arcane-dashboards.md](docs/arcane-dashboards.md)
+
+House automations (blueprints): [docs/automations.md](docs/automations.md)
 
 Once installed, open **Cuest** in the Home Assistant sidebar to play and shop.
 

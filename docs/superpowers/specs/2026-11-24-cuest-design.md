@@ -1,7 +1,7 @@
 # Cuest — Chore Quest: Design
 
 Date: 2026-11-24
-Status: Plans 1–4 implemented (server, Home Assistant bridge, sidebar app and shop, game layer)
+Status: Plans 1–6 implemented (server, Home Assistant bridge, sidebar app and shop, game layer, Arcane Hearth cards, house automation blueprints)
 
 ## 1. Intent
 
@@ -119,8 +119,7 @@ as an open-source project others can install.
        count as stopped.
    - Matching uses device and entity names in English and German (washer/Waschmaschine,
      dryer/Trockner, dishwasher/Geschirrspüler/Spülmaschine) to tell appliances apart.
-   - Considered but not chosen for now: learn mode, a free rule builder, HA automations creating
-     quests.
+   - Considered but not chosen for now: learn mode, a free rule builder.
 10. **Two-way with Home Assistant** (owner's choice: all four)
    - **Sensors** in HA: level, XP, gold, open quests count, streak.
    - **Events** in HA for automations: quest opened, quest done, level up (with details).
@@ -128,6 +127,7 @@ as an open-source project others can install.
      washer, Zigbee button) through Cuest actions in HA; open quests also appear as an HA
      to-do list so ticking one off there completes it.
    - **Dashboard card**: a small Cuest card for HA dashboards showing the hero and open quests.
+   - HA automations can add quests with `cuest.add_quest` (plan 6 blueprints).
 11. **Things to spend gold on** (owner's choice: all four)
    - **House treats**: the unlocks from goal 4.
    - **Hero wardrobe**: hats, cloaks, scarves, broom skins and colors for the pixel hero.

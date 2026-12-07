@@ -420,14 +420,38 @@ def test_docs_list_every_blueprint(file: str) -> None:
     assert badge_url(file) in text
 
 
+# The plan's Blueprints table, completion blueprints last (F21).
+TABLE_ORDER = [
+    "waste_pickup_reminder.yaml",
+    "laundry_done_reminder.yaml",
+    "window_open_pause_heating.yaml",
+    "airing_reminder.yaml",
+    "vacuum_when_away.yaml",
+    "vacuum_care.yaml",
+    "leaving_home.yaml",
+    "evening_wind_down.yaml",
+    "smoke_alarm.yaml",
+    "device_care_digest.yaml",
+    "daily_quest_nudge.yaml",
+    "weekly_recap.yaml",
+    "nfc_complete_quest.yaml",
+    "button_complete_quest.yaml",
+]
+
+
+def test_all_blueprints_are_there() -> None:
+    assert len(blueprint_files()) == 14
+    assert sorted(TABLE_ORDER) == blueprint_files()
+
+
 def test_docs_follow_table_order_with_completion_last() -> None:
-    # TODO(Task 8): assert the full Blueprints table order once all sections exist.
     text = DOCS.read_text()
-    positions = [text.index(f"]({badge_url(f)})") for f in FILES]
-    completion = [text.index(f"]({badge_url(f)})") for f in
-                  ("nfc_complete_quest.yaml", "button_complete_quest.yaml")]
-    assert completion == sorted(completion)
-    assert max(positions) == completion[-1]
+    # Each section's heading comes right before its badge.
+    positions = [text.index(f"]({badge_url(f)})") for f in TABLE_ORDER]
+    assert positions == sorted(positions)
+    headings = [m.start() for m in re.finditer(r"^## ", text, flags=re.M)]
+    sections = [max(h for h in headings if h < p) for p in positions]
+    assert len(set(sections)) == len(TABLE_ORDER), "one section per blueprint"
 
 
 # --- the harness itself -----------------------------------------------------

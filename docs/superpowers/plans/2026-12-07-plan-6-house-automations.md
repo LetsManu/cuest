@@ -383,17 +383,14 @@ git commit -m "feat(blueprints): quest of the day nudge and weekly recap; docs f
 
 Order: server first, then safety, then what the house already has, then the parts waiting on hardware. Person and phone are written as placeholders here (`person.<you>`, phone "<your iPhone>"); pick them in the selectors.
 
-**1. Cuest server and integration**
-1. The server is deployed via a Portainer stack from the repo; see `docs/install-home-assistant.md` Part 1 (from branch `feat/nas-deploy`). Check `http://<server-ip>:8787/api/health` → `{"ok":true,...}` and read the bridge secret as that guide describes.
-2. In HA, fix the Marketplace (HACS) GitHub token, add the custom repository `LetsManu/cuest` (Integration) → Download → restart → Add integration *Cuest* with `http://<server-ip>:8787` and the secret.
-3. Delete the jsDelivr card resource (see HOW-TO-EDIT "Switching to the Cuest integration later") and reload the browser.
-4. Configure → People: `person.<you>` with phone "<your iPhone>". In *Devices found*, **do not tick the washer** (the laundry blueprint handles it). Tick the robot vacuum once the Saros is set up.
+**1. Cuest server and integration: done**
+- The server runs from the Portainer stack (`docs/install-home-assistant.md` Part 1), the *Cuest* integration is installed from HACS and set up, and the old jsDelivr card resource is removed.
+- Still to check after the merge: update the integration from HACS and restart, so the new `cuest.add_quest` action and the sensor attributes are there. In Configure → People, **do not tick the washer** in *Devices found* (the laundry blueprint handles it); tick the robot vacuum once the Saros is set up.
 
-**2. Waste calendar (Local Calendar, now)**
-1. Build one `.ics` file from the municipality's PDFs: all-day events on each pickup day with summaries exactly `Restmüll`, `Biotonne`, `Papiertonne`, `Gelber Sack`.
-2. Settings → Devices & services → Add integration → **Local Calendar**, name `Muell`, then use its *import an .ics file* option. If your version does not offer it, create the calendar and add the events via the Calendar panel, or ask for the HA import steps. → `calendar.muell`.
-3. Every December, when the new PDFs arrive: build next year's `.ics`, delete the Local Calendar entry and add it again with the same name and the new file. The id `calendar.muell` stays, so the automation keeps working.
-4. Waste Collection Schedule (`ics` source) stays a supported alternative if Timelkam data ever becomes available online.
+**2. Waste calendar: done**
+- Local Calendar `calendar.muell`, imported from one `.ics` file built from the municipality's PDFs (all-day events with summaries `Restmüll`, `Biotonne`, `Papiertonne`, `Gelber Sack`).
+- Every December, when the new PDFs arrive: build next year's `.ics`, delete the Local Calendar entry and add it again with the same name and the new file. The id `calendar.muell` stays, so the automation keeps working.
+- Waste Collection Schedule (`ics` source) stays a supported alternative if Timelkam data ever becomes available online.
 
 **3. Set up now (entities exist today)**
 
@@ -401,20 +398,19 @@ Order: server first, then safety, then what the house already has, then the part
 |---|---|
 | Smoke alarm (first) | `smoke_sensors: binary_sensor.0x0015bc00310108a7_smoke`; `lights: light.alle_lichter_im_haus`; `media_players`: the Music Assistant players + `media_player.wohnzimmer` (TV); `notify_devices`: <your iPhone> |
 | Waste pickup | `calendar: calendar.muell`; `include_types`: Restmüll, Biotonne, Papiertonne, Gelber Sack; `evening_time 18:00`; `keep_days 2`; German wording: `and_word: "und"`, evening title "Mülltonnen morgen", message "Morgen: {types}. Heute Abend rausstellen.", quest title "{types} rausstellen"; `cuest_sensor: sensor.cuest_open_quests` |
-| Laundry | `done_entity: binary_sensor.waschmaschine_run_completed` (done state `on`); `stop_entity: sensor.waschmaschine`, `stop_states: [off]`; `repeat_minutes 30`, `max_reminders 3`; `appliance_name: Waschmaschine`; NFC tag at the washer → `nfc_complete_quest` with `quest_title: Hang up the laundry` |
-| Device care digest | `time 10:00`; `battery_threshold 20`; `exclude_text: [macbook, iphone]` (the MacBook and iPhone batteries are not house chores). It picks up the Büro thermostat battery and reading, the three valve alarms, `binary_sensor.waschmaschine_error_state`, `binary_sensor.rpi_power_status` and `sensor.keller_tp_link_wpa_plc_unter_100_mbit_s` |
+| Laundry | `done_entity: binary_sensor.waschmaschine_run_completed` (done state `on`); stop with the **Done button** on the Companion app notification, `done_button: "Erledigt"`; no `stop_entity` (the washer powers itself off after the cycle, so power-off never means the laundry is out); `door_sensor` stays empty for now (a contact on the washer door can be added later); `repeat_minutes 30`, `max_reminders 3`; `appliance_name: Waschmaschine`; NFC tag at the washer → `nfc_complete_quest` with `quest_key: "laundry:*"` |
+| Device care digest | `time 10:00`; `battery_threshold 20`; `max_items 10`; `exclude_text: [macbook, iphone]` (the MacBook and iPhone batteries are not house chores). It picks up the Büro thermostat battery and reading, the three valve alarms, `binary_sensor.waschmaschine_error_state`, `binary_sensor.rpi_power_status` and `sensor.keller_tp_link_wpa_plc_unter_100_mbit_s` |
 | Evening wind-down | `time 21:30`; `lights: light.wohnzimmer, light.wohnzimmer_spots`; optional `scene: scene.tv_beleuchtung`; `persons: person.<you>`. The motion-light automations `automation.licht_wohnzimmer_sensor_an/_aus` may raise the brightness again; adjust them if that bothers you |
 | Leaving home | `persons: person.<you>`; `lights: light.alle_lichter_im_haus`; `also_off: media_player.wohnzimmer`; `windows`: add on Wednesday |
-| Airing (one room now) | `humidity_sensor: sensor.climate_sensor_humidity` in the room where that sensor sits; `room_name` accordingly |
-| Daily quest nudge, weekly recap | after step 1: `cuest_sensor: sensor.cuest_open_quests`, `level_sensor`: your Cuest level sensor |
+| Daily quest nudge, weekly recap | `cuest_sensor: sensor.cuest_open_quests`, `level_sensor`: your Cuest level sensor; `notify_devices`: <your iPhone> |
 | NFC / button completion | waste: an NFC tag by the door or bins with `quest_key: "waste:*"` |
 
 **4. Waits for hardware**
-- **Wednesday, window contacts (4 rooms):** `window_open_pause_heating` for each room that has a thermostat. Wohnzimmer: `climate.0x54ef4410009a9a50` + `climate.0x54ef4410009a9abc`; Küche: `climate.0x54ef441000a5b789`; Büro: `climate.thermostat_buero`. Pick them by name after the re-pairing/renaming, because the ids will change. Then add the contacts to *Leaving home* `windows` and to the airing automations' `windows`. The thermostats' own window detection (`switch.*_window_detection`) can stay on.
-- **Temperature/humidity sensors (ordered):** one `airing_reminder` per room with its new humidity sensor (threshold 65 %). No CO2 sensors in the house, so leave `co2_sensor` empty.
+- **Wednesday, window contacts (4 rooms):** `window_open_pause_heating` for each room that has a thermostat. Wohnzimmer: `climate.0x54ef4410009a9a50` + `climate.0x54ef4410009a9abc`; Küche: `climate.0x54ef441000a5b789`; Büro: `climate.thermostat_buero`. Pick them by name after the re-pairing/renaming, because the ids will change. In a room where a thermostat is sometimes switched off by hand, `pause_mode: frost` is the safer choice: only thermostats at the frost temperature count as resting, so restart recovery never switches a hand-off thermostat on. Then add the contacts to *Leaving home* `windows` (and later to the airing automations' `windows`). The thermostats' own window detection (`switch.*_window_detection`) can stay on.
+- **Temperature/humidity sensors (ordered):** there is no humidity sensor in the house yet, so no airing automation is set up now. When the sensors arrive: one `airing_reminder` per room with its new humidity sensor (threshold 65 %). No CO2 sensors in the house, so leave `co2_sensor` empty.
+- **Washer door contact (optional, later):** if a Zigbee contact goes on the washer door, set it as the laundry automation's `door_sensor`; opening the door then also ends the reminders.
 - **Roborock Saros 20 Sonic:** add the core *Roborock* integration, then `vacuum_when_away` (`persons: person.<you>`, `weekend_start 10:00`) and `vacuum_care` with its water-tank/mop/dock binary sensors and brush/filter time-left sensors. Remove the old MONSGA entities from dashboards and automations.
 
 ## Open questions for the owner
 
-1. After a wash, what does `sensor.waschmaschine` (on/off) do when you open the door, and when you switch the machine off? The laundry rollout uses "turns `off`" as the stop signal. If it stays `on` for a long time, reminders end only after `max_reminders`, the door, or completing the quest (NFC).
-2. In which room is `sensor.climate_sensor_humidity` (Climate_Sensor)? That room gets the first airing automation.
+None right now. The washer stop signal (Done button, no power-off stop) and the airing room (wait for the new sensors) are decided above.

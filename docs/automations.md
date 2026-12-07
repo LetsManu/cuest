@@ -1,9 +1,11 @@
 # House automations
 
 Cuest ships Home Assistant blueprints for everyday house routines: bins,
-laundry, fresh air, heating, the robot vacuum and more. Each one works in plain
-Home Assistant (notifications, lights, heating). If Cuest is installed, it can
-also turn the chore into a Cuest quest.
+laundry, fresh air, heating, the robot vacuum and more. Most of them work in
+plain Home Assistant (notifications, lights, heating). If Cuest is installed,
+they can also turn the chore into a Cuest quest. Four are for Cuest only: the
+daily quest nudge and the weekly recap, and the two that finish quests (NFC
+tag, button).
 
 ## How to use a blueprint
 
@@ -28,15 +30,20 @@ Biotonne") so the chore earns XP. Each quest has a key, so a reminder that
 fires twice never makes two quests, and quests that no longer matter (bins day
 is over) quietly go away. In blueprints that have a plain part, the Cuest
 steps come after it, so if Cuest cannot be reached the plain part still runs
-and Home Assistant only writes a note to its log. The two blueprints that
-finish quests (NFC tag, button) only talk to Cuest.
+and Home Assistant only writes a note to its log.
+
+**Cuest only.** Four blueprints need Cuest and do nothing without it. The
+daily quest nudge and the weekly recap read Cuest's sensors and send notes
+to your phones; the two that finish quests (NFC tag, button) only talk to
+Cuest.
 
 ### The Cuest sensor input
 
 To switch the Cuest part on, pick **Cuest open quests sensor**
 (`sensor.cuest_open_quests`) in the input of that name. Leave it empty and the
 automation never calls Cuest. The blueprints also read this sensor, for
-example to skip a reminder when its quest is already done.
+example to skip a reminder when its quest is already done. In the daily
+quest nudge and the weekly recap this input is required.
 
 ### Quiet hours and gentle reminders
 
@@ -862,6 +869,106 @@ battery_low_title: "{name}: Batterie laden oder tauschen"
 problem_title: "{name} prüfen"
 temperature_title: "Sensor {name} prüfen"
 cuest_sensor: sensor.cuest_open_quests
+```
+
+## Daily quest nudge (Cuest only)
+
+[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FLetsManu%2Fcuest%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcuest%2Fdaily_quest_nudge.yaml)
+
+Import URL:
+`https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/daily_quest_nudge.yaml`
+
+This blueprint needs Cuest: it reads the **Cuest open quests sensor** and
+sends notes to your phones. It adds and finishes no quests.
+
+**In the morning** at **Morning time** (08:30), the note says:
+
+- "Unload the dishwasher gives triple XP today." when Cuest has picked a
+  quest of the day;
+- otherwise "3 quests are waiting. Pick any, even a tiny one." (or "1 quest
+  is waiting. Even a tiny step counts.");
+- nothing when no quest is waiting. Switch **Skip when nothing is waiting**
+  off to get "Nothing is waiting today. Enjoy it." instead.
+
+**In the evening** at **Evening time** (19:30), one gentle nudge comes only
+when nobody has finished a quest today and quests are waiting: "Still time
+for one small quest today: Unload the dishwasher. Just 2 minutes counts." It
+names the quest of the day, or else the first waiting quest. A day with a
+finished quest gets no evening note. Switch **Evening nudge** off to keep
+only the morning note.
+
+The evening note uses Cuest's numbers for today. Cuest sends fresh numbers
+when the day changes; if the sensor still holds yesterday's, the nudge waits
+for the next evening. If the Cuest sensor is `unavailable` or `unknown`
+(Cuest cannot be reached), nothing is sent. Both notes are skipped in quiet
+hours, and the evening note replaces the morning one on the phone.
+
+| Input | What it does | Default |
+|---|---|---|
+| Cuest open quests sensor | Where the quests and today's numbers come from. | required |
+| Morning time | When the morning note comes. | 08:30 |
+| Skip when nothing is waiting | No morning note when no quest is waiting. | on |
+| Evening nudge | The evening note when nothing is done yet. | on |
+| Evening time | When the evening note comes. | 19:30 |
+| Phones (optional) | Phones that get the notes. | none |
+| Quiet hours start / end | No notes in between. | 22:00 / 07:00 |
+| Wording | Titles and texts; `{quest}` is a quest title, `{n}` the number waiting. | English texts |
+
+Example inputs in German (Wording section):
+
+```yaml
+cuest_sensor: sensor.cuest_open_quests
+morning_title: Quest des Tages
+quest_of_day_message: "{quest} bringt heute dreifach XP."
+waiting_message: "{n} Quests warten. Such dir eine aus, auch eine kleine."
+waiting_one_message: "Eine Quest wartet. Schon ein kleiner Schritt zählt."
+empty_message: "Heute wartet nichts. Genieß es."
+evening_title: Eine kleine Quest?
+evening_message: "Noch Zeit für eine kleine Quest: {quest}. Schon 2 Minuten zählen."
+```
+
+## Weekly recap (Cuest only)
+
+[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FLetsManu%2Fcuest%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcuest%2Fweekly_recap.yaml)
+
+Import URL:
+`https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/weekly_recap.yaml`
+
+This blueprint needs Cuest too. Once a week, on **Day** (Sunday) at
+**Time** (19:00), your phones get a short look back at the week (Monday to
+Sunday, all players together): "This week: 12 quests and 340 XP. Ada is
+level 5." A week without a finished quest gets "A quiet week. Rest counts
+too."
+
+The hero line ("Ada is level 5.") comes from **Cuest level sensor**, one
+player's level sensor (for example `sensor.cuest_ada_level`). Leave it empty
+and the recap ends after the XP.
+
+The recap only uses this week's numbers. If Cuest has sent nothing since
+Monday, the sensor still holds last week's, and that week's recap is
+skipped. If the Cuest sensor is `unavailable` or `unknown`, nothing is sent.
+A recap inside quiet hours is skipped.
+
+| Input | What it does | Default |
+|---|---|---|
+| Cuest open quests sensor | Where the week's numbers come from. | required |
+| Cuest level sensor (optional) | A player's level, for the hero line. | none |
+| Day | Day of the recap. | Sunday |
+| Time | When the recap comes. | 19:00 |
+| Phones (optional) | Phones that get the recap. | none |
+| Quiet hours start / end | No recap in between. | 22:00 / 07:00 |
+| Wording | Title and texts; `{quests}`, `{xp}`, `{hero}`, and `{name}` / `{level}` in the hero line. | English texts |
+
+Example inputs in German (Wording section):
+
+```yaml
+cuest_sensor: sensor.cuest_open_quests
+level_sensor: sensor.cuest_ada_level
+title: Deine Woche
+message: "Diese Woche: {quests} Quests und {xp} XP. {hero}"
+message_one: "Diese Woche: 1 Quest und {xp} XP. {hero}"
+hero_message: "{name} ist Level {level}."
+quiet_message: "Eine ruhige Woche. Ausruhen zählt auch."
 ```
 
 ## Finish a quest with an NFC tag

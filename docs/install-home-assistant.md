@@ -284,6 +284,16 @@ as long as there's something left to find.
 - **Collection book**: open **Hero** to see every item. Items you have found are
   shown, the rest wait as a "?" with a hint where to look.
 
+## House automations
+
+Cuest comes with Home Assistant blueprints for everyday house routines: bin
+days, laundry, fresh air, heating while a window is open, the robot vacuum,
+leaving home, the evening wind-down, the smoke alarm and a daily device care
+check. Most of them work in plain Home Assistant too; with Cuest they also
+turn the chore into a quest. The daily quest nudge and the weekly recap send
+notes about your Cuest quests. How to import them and what each one does:
+[House automations](automations.md).
+
 ## Optional: finish a quest with an NFC tag
 
 Stick an NFC tag on, for example, the dishwasher. Scan it once with the Home

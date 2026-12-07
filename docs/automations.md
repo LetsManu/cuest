@@ -363,6 +363,76 @@ title: Fenster offen
 message: "Im {room} ist das Fenster offen, die Heizung ruht. Sie heizt wieder, sobald es zu ist."
 ```
 
+## Heating: keep a room at its temperature
+
+[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FLetsManu%2Fcuest%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcuest%2Froom_climate.yaml)
+
+Import URL:
+`https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/room_climate.yaml`
+
+The room follows one **number helper** (Settings, Devices and services,
+Helpers, Number; for example 5 to 28 °C in steps of 0.5). Put the helper on a
+dashboard: changing it changes the room. Turning the thermostat by hand is set
+back to the helper's value while the automation is on. To let the dial lead
+for a while, switch the automation off (a toggle on the dashboard is handy).
+
+Thermostats that are off are left alone, so this works together with
+[Heating: pause while a window is open](#heating-pause-while-a-window-is-open)
+(use **While open** = Off there): when the window closes and the thermostat
+heats again, it gets the room's target.
+
+**Rest band (saves heating):** with a band above 0 (for example 1 °C), the
+heating rests once the room reaches its target: the thermostat's target goes
+to the **Rest temperature** (5 °C), so the valve stays shut. It heats again
+only when the room is the band below the target (19 °C for a 20 °C target).
+The room then swings between the two instead of being held at the top, which
+uses a little less energy. A radiator thermostat measures next to the hot
+radiator, so a room sensor (below) makes the band much more accurate.
+Raising the target ends a rest at once if the room is below the new target.
+The rest temperature is sent within the thermostat's own range and step (a
+thermostat with a 7 °C minimum rests at 7 °C).
+
+**Bedtime hold (optional):** pick a second number helper as memory (its
+minimum must be below any target you use, it means "no value"). From
+**Bedtime** (22:00) to **Morning** (05:30) the room keeps the target it had at
+bedtime: the dial is set back to it, and a change on the dashboard waits until
+the morning. The rest band still works overnight.
+
+**Room sensor (optional):** a temperature sensor somewhere in the room (not
+on the radiator). Its reading decides the rest band, and it is sent to the
+thermostats' **external temperature inputs** every 10 minutes and on every
+change. The **sensor choice** selects (Aqara E1: "sensor") are set to
+*external* while the sensor reports and back to *internal* when it does not
+(also when no room sensor is picked, so you can fill in the selects ahead of
+time and add the sensor later).
+
+**Without Cuest and with Cuest:** this blueprint has no quest; it is the same
+either way.
+
+| Input | What it does | Default |
+|---|---|---|
+| Thermostats | Heating thermostats (climate entities) of the room. | required |
+| Target helper | Number helper with the room's target. | required |
+| Rest band | 0 = hold the target. Above 0: rest when warm, heat again this much below. | 0 |
+| Rest temperature | Thermostat target while resting. | 5 °C |
+| Room sensor | Temperature sensor in the room. | none |
+| Thermostat external temperature inputs | Number entities that get the room sensor's reading. | none |
+| Thermostat sensor choice | Select entities set to external / internal. | none |
+| Bedtime hold helper | Second number helper; turns the bedtime hold on. | none |
+| Bedtime / Morning | The bedtime hold's hours. | 22:00 / 05:30 |
+
+Example inputs (Aqara E1 in Zigbee2MQTT):
+
+```yaml
+climates: [climate.thermostat_schlafzimmer]
+target: input_number.heizung_schlafzimmer
+rest_band: 1
+room_sensor: [sensor.schlafzimmer_temperatur]
+external_inputs: [number.thermostat_schlafzimmer_external_temperature_input]
+sensor_selects: [select.thermostat_schlafzimmer_sensor]
+night_hold: input_number.heizung_schlafzimmer_nacht
+```
+
 ## Fresh air: airing reminder
 
 [![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FLetsManu%2Fcuest%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcuest%2Fairing_reminder.yaml)

@@ -24,6 +24,10 @@ const PRESET: Record<RuneKind, { arc: string; text: string; ring: string; name: 
 
 interface RuneConfig {
   entity: string;
+  /** input_number only: the thermostat whose reading and action are shown. */
+  climate?: string;
+  /** input_number only: a sensor (or climate) for the room reading; wins over `climate`. */
+  current?: string;
   rune?: RuneKind;
   name?: string;
   min?: number;
@@ -91,7 +95,42 @@ function sensorView(s: HassState, cfg: RuneConfig): RuneView {
   return { rune, p: frac(x, min, max), centre: `${fmtNumber(x)}${unitOf(s)}`, sub: '', label: fill(C.runeTitle, { Rune: rn, action: name }).replace(/ · $/, ''), adjust: null };
 }
 
-export function runeView(s: HassState, entity: string, cfg: RuneConfig, target: number | null = null): RuneView {
+/** Room readings for a target helper: the thermostat (action, reading) and an optional room sensor. */
+export interface HelperContext {
+  climate?: HassState;
+  current?: HassState;
+}
+
+/**
+ * A number helper that holds a room's target (kept on the thermostat by an
+ * automation): shown like a thermostat, with the room's reading and action.
+ */
+function helperView(s: HassState, cfg: RuneConfig, target: number | null, ctx: HelperContext): RuneView {
+  const a = s.attributes;
+  const c = ctx.climate;
+  const cur = ctx.current;
+  const curClimate = cfg.current?.startsWith('climate.') ?? false;
+  const reading = cur ? (curClimate ? cur.attributes.current_temperature : cur.state) : c?.attributes.current_temperature;
+  const unit = cur && !curClimate ? unitOf(cur) || '°C' : '°C';
+  const action = !c ? 'idle' : c.state === 'off' ? 'off' : unavailable(c) ? 'resting' : c.attributes.hvac_action;
+  const fake: HassState = {
+    ...s,
+    state: unavailable(s) ? s.state : 'heat',
+    attributes: {
+      temperature: num(s.state),
+      min_temp: a.min,
+      max_temp: a.max,
+      target_temp_step: a.step,
+      current_temperature: num(reading),
+      unit_of_measurement: unit,
+      hvac_action: action,
+    },
+  };
+  return climateView(fake, cfg, target);
+}
+
+export function runeView(s: HassState, entity: string, cfg: RuneConfig, target: number | null = null, ctx: HelperContext = {}): RuneView {
+  if (entity.startsWith('input_number.')) return helperView(s, cfg, target, ctx);
   return entity.startsWith('climate.') ? climateView(s, cfg, target) : sensorView(s, cfg);
 }
 
@@ -131,8 +170,15 @@ export class CuestRuneGauge extends ArcaneCard<RuneConfig> {
   }
 
   protected validate(raw: Record<string, unknown>): RuneConfig {
-    const entity = v.entity(raw, 'entity', TAG, ['climate', 'sensor'], true) as string;
+    const entity = v.entity(raw, 'entity', TAG, ['climate', 'sensor', 'input_number'], true) as string;
     const cfg: RuneConfig = { entity, controls: v.bool(raw, 'controls', TAG, true) };
+    const climate = v.entity(raw, 'climate', TAG, ['climate']);
+    const current = v.entity(raw, 'current', TAG, ['sensor', 'climate']);
+    if ((climate || current) && !entity.startsWith('input_number.')) {
+      throw new ConfigError(`${TAG}: "climate" and "current" only go with an input_number entity`);
+    }
+    if (climate) cfg.climate = climate;
+    if (current) cfg.current = current;
     if (raw.rune !== undefined && raw.rune !== null) cfg.rune = v.oneOf(raw, 'rune', TAG, RUNES, 'fire');
     const name = v.str(raw, 'name', TAG);
     if (name) cfg.name = name;
@@ -149,8 +195,12 @@ export class CuestRuneGauge extends ArcaneCard<RuneConfig> {
   }
 
   protected signature(h: HomeAssistant): string {
-    const s = h.states[this.config.entity];
-    return s ? JSON.stringify([s.state, s.attributes]) : '';
+    const ids = [this.config.entity, this.config.climate, this.config.current].filter((x): x is string => !!x);
+    return JSON.stringify(ids.map((id) => { const s = h.states[id]; return s ? [s.state, s.attributes] : null; }));
+  }
+
+  private get helper(): boolean {
+    return this.config.entity.startsWith('input_number.');
   }
 
   getCardSize(): number {
@@ -208,7 +258,10 @@ export class CuestRuneGauge extends ArcaneCard<RuneConfig> {
     this._lastSent = target;
     this._sent.add(target);
     this.armExpiry();
-    void callSafely(() => h.callService('climate', 'set_temperature', { entity_id: this.config.entity, temperature: target })).then((ok) => {
+    const call = this.helper
+      ? () => h.callService('input_number', 'set_value', { entity_id: this.config.entity, value: target })
+      : () => h.callService('climate', 'set_temperature', { entity_id: this.config.entity, temperature: target });
+    void callSafely(call).then((ok) => {
       if (ok) return;
       // Only the newest call may undo the pending value; an older failure must not wipe a newer tap.
       this._sent.delete(target);
@@ -235,7 +288,7 @@ export class CuestRuneGauge extends ArcaneCard<RuneConfig> {
   private shown(s: HassState): number | null {
     if (this._pending === null) return null;
     if (this._timer === undefined) {
-      const echo = num(s.attributes.temperature);
+      const echo = this.helper ? num(s.state) : num(s.attributes.temperature);
       // Keep the pending value while the device still reports the start or an older sent value.
       const stale = echo === this._base || (echo !== null && echo !== this._pending && this._sent.has(echo));
       if (!stale) {
@@ -252,9 +305,12 @@ export class CuestRuneGauge extends ArcaneCard<RuneConfig> {
     const id = this.config.entity;
     const s = h.states[id];
     if (!s) return html`${this.missing(id)}`;
-    const view = runeView(s, id, this.config, this.shown(s));
+    const ctx: HelperContext = {};
+    if (this.config.climate && h.states[this.config.climate]) ctx.climate = h.states[this.config.climate];
+    if (this.config.current && h.states[this.config.current]) ctx.current = h.states[this.config.current];
+    const view = runeView(s, id, this.config, this.shown(s), ctx);
     const pr = PRESET[view.rune];
-    const compact = !view.adjust && (this.config.controls === false || !id.startsWith('climate.'));
+    const compact = !view.adjust && (this.config.controls === false || !(id.startsWith('climate.') || this.helper));
     const aria = fill(view.sub ? C.runeAriaSub : C.runeAria, { Rune: pr.name, centre: view.centre, sub: view.sub });
     const dash = `${Number((CIRCUMFERENCE * view.p).toFixed(1))} ${CIRCUMFERENCE}`;
     const y = view.sub ? 58 : 66;

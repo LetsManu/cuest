@@ -195,14 +195,20 @@ buttons; for a sensor it shows the value. Taps are debounced for 800 ms and
 send one `climate.set_temperature` with the final target. The step is the
 thermostat's `target_temp_step` (default 0.5); the range is its `min_temp` and
 `max_temp` (default 7 to 35). Thermostats in `heat_cool` mode show their range
-without buttons. An impossible reading (below -50 or above 100 °C, such as a
+without buttons. For a number helper (`input_number.*`) that holds a room's
+target (see the *keep a room at its temperature* blueprint), the gauge shows
+the helper's value and the buttons send `input_number.set_value`; the range
+and step are the helper's own. Add `climate` to show the thermostat's reading
+and action under it, and `current` for a room sensor's reading instead. An impossible reading (below -50 or above 100 °C, such as a
 thermostat reporting -327.7) shows as "—" instead of a number: the current
 temperature is left out, and a sensor rune shows "—" with an empty arc.
 
 | Option | Default | Notes |
 |---|---|---|
-| `entity` | required | `climate.*` or `sensor.*`. |
-| `rune` | `fire` for climate; `water` for humidity sensors, else `arcane` | `fire`, `water` or `arcane`. |
+| `entity` | required | `climate.*`, `sensor.*` or `input_number.*` (a room target). |
+| `climate` | none | `input_number` only: the thermostat whose reading and action are shown. |
+| `current` | none | `input_number` only: a `sensor.*` (or `climate.*`) for the room's reading; wins over `climate`. |
+| `rune` | `fire` for climate and helpers; `water` for humidity sensors, else `arcane` | `fire`, `water` or `arcane`. |
 | `name` | friendly name | Shown in the title. |
 | `controls` | `true` | `false` hides the buttons and makes the card compact. |
 | `min`, `max` | sensors: 0 and 100 | Scale of a sensor. `min` must be below `max`. |

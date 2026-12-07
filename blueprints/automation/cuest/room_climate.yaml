@@ -1,0 +1,294 @@
+blueprint:
+  name: Cuest - keep a room at its temperature
+  description: >
+    The room follows one number helper (its target, which you can change on a
+    dashboard). Turning the thermostat by hand is set back to the target while
+    this automation is on; switch the automation off to let the dial lead.
+    Optional: a bedtime hold (the target is fixed overnight, changes wait until
+    morning), a rest band (the heating rests once the room is warm and starts
+    again only after it cools down by the band), and a room sensor whose
+    reading the thermostats use instead of their own. Thermostats that are off
+    (for example paused by an open window) are left alone.
+  domain: automation
+  source_url: https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/room_climate.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    climates:
+      name: Thermostats
+      description: The room's heating thermostats (climate entities).
+      selector:
+        entity:
+          filter:
+            domain: climate
+          multiple: true
+    target:
+      name: Target helper
+      description: >
+        A number helper (input_number) that holds the room's target
+        temperature. Put it on a dashboard to change the room.
+      selector:
+        entity:
+          filter:
+            domain: input_number
+    rest_band:
+      name: Rest band
+      description: >
+        0 = the thermostat simply holds the target. Above 0, the heating rests
+        (target set to the rest temperature) once the room reaches the target,
+        and heats again only when the room is this much below it.
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 3
+          step: 0.1
+          unit_of_measurement: °C
+    rest_temperature:
+      name: Rest temperature
+      description: Thermostat target while the heating rests (rest band only).
+      default: 5
+      selector:
+        number:
+          min: 5
+          max: 15
+          step: 0.5
+          unit_of_measurement: °C
+    room_sensor:
+      name: Room sensor (optional)
+      description: >
+        A temperature sensor in the room. Its reading decides the rest band
+        and is sent to the thermostats below. Leave empty to use the
+        thermostats' own reading.
+      default: []
+      selector:
+        entity:
+          filter:
+            domain: sensor
+            device_class: temperature
+          multiple: true
+    external_inputs:
+      name: Thermostat external temperature inputs (optional)
+      description: >
+        Number entities that take an outside reading, such as Aqara E1
+        "external temperature input". They get the room sensor's reading.
+      default: []
+      selector:
+        entity:
+          filter:
+            domain: number
+          multiple: true
+    sensor_selects:
+      name: Thermostat sensor choice (optional)
+      description: >
+        Select entities that pick the thermostat's sensor, such as Aqara E1
+        "sensor". Set to external while the room sensor reports, internal when
+        it does not.
+      default: []
+      selector:
+        entity:
+          filter:
+            domain: select
+          multiple: true
+    night_hold:
+      name: Bedtime hold helper (optional)
+      description: >
+        A second number helper, used as memory. With it, the target is fixed
+        from bedtime to morning: the dial and dashboard changes do not change
+        the room overnight, and a new target starts in the morning. Its
+        minimum must be below any target you use (it means "no value"). Leave
+        empty for no bedtime hold.
+      default: ""
+      selector:
+        entity:
+          filter:
+            domain: input_number
+    night_start:
+      name: Bedtime
+      description: Start of the bedtime hold.
+      default: "22:00:00"
+      selector:
+        time:
+    night_end:
+      name: Morning
+      description: End of the bedtime hold.
+      default: "05:30:00"
+      selector:
+        time:
+mode: queued
+max: 20
+max_exceeded: silent
+triggers:
+  - trigger: state
+    id: target
+    entity_id: !input target
+    to: ~
+  - trigger: state
+    id: dial
+    entity_id: !input climates
+    attribute: temperature
+  - trigger: state
+    id: mode
+    entity_id: !input climates
+    to: ~
+  - trigger: state
+    id: reading
+    entity_id: !input climates
+    attribute: current_temperature
+  - trigger: state
+    id: room
+    entity_id: !input room_sensor
+    to: ~
+  - trigger: time
+    id: night
+    at: !input night_start
+  - trigger: time
+    id: morning
+    at: !input night_end
+  # The external reading must be repeated now and then, and a missed update
+  # (a sleepy thermostat) is caught up here.
+  - trigger: time_pattern
+    id: tick
+    minutes: /10
+  - trigger: homeassistant
+    id: start
+    event: start
+variables:
+  climates: !input climates
+  target_entity: !input target
+  rest_band: !input rest_band
+  rest_temperature: !input rest_temperature
+  room_sensors: !input room_sensor
+  external_inputs: !input external_inputs
+  sensor_selects: !input sensor_selects
+  night_hold: !input night_hold
+  night_start: !input night_start
+  night_end: !input night_end
+  heating_modes: ["heat", "auto"]
+  # First room sensor with a believable reading.
+  room_temp: >-
+    {% set ns = namespace(v=none) %}
+    {% for s in room_sensors if ns.v is none %}
+      {% set x = states(s) | float(none) %}
+      {% if x is number and -30 < x < 60 %}{% set ns.v = x %}{% endif %}
+    {% endfor %}
+    {{ ns.v }}
+  night: >-
+    {% if night_hold in ['', none] %}
+      {{ false }}
+    {% else %}
+      {% set n = now().strftime('%H:%M:%S') %}
+      {{ (night_start < night_end and night_start <= n < night_end)
+         or (night_start > night_end and (n >= night_start or n < night_end)) }}
+    {% endif %}
+  # The hold helper at its minimum means "not set". The first run of the
+  # night stores the target in it; the first run of the day sets it back.
+  hold_min: "{{ state_attr(night_hold, 'min') | float(0) if night_hold not in ['', none] else 0 }}"
+  held: >-
+    {% set h = states(night_hold) | float(none) if night_hold not in ['', none] else none %}
+    {{ h if h is number and h > hold_min + 0.01 else none }}
+  goal: "{{ held if night and held is number else states(target_entity) | float(none) }}"
+actions:
+  # The thermostats use the room sensor while it reports, else their own
+  # (also after the room sensor is removed from this automation).
+  - repeat:
+      for_each: "{{ sensor_selects }}"
+      sequence:
+        - variables:
+            wanted: "{{ 'external' if room_temp is number else 'internal' }}"
+        - if:
+            - condition: template
+              value_template: >-
+                {{ states(repeat.item) not in ['unavailable', 'unknown', wanted] }}
+          then:
+            - action: select.select_option
+              continue_on_error: true
+              target:
+                entity_id: "{{ repeat.item }}"
+              data:
+                option: "{{ wanted }}"
+  - if:
+      - condition: template
+        value_template: "{{ room_temp is number }}"
+    then:
+      - repeat:
+          for_each: "{{ external_inputs }}"
+          sequence:
+            - if:
+                - condition: template
+                  value_template: >-
+                    {{ trigger.id in ['tick', 'start']
+                       or (states(repeat.item) | float(-100) - room_temp) | abs >= 0.1 }}
+              then:
+                - action: number.set_value
+                  continue_on_error: true
+                  target:
+                    entity_id: "{{ repeat.item }}"
+                  data:
+                    value: "{{ room_temp | round(1) }}"
+  # Bedtime hold: store the target at the start of the night, clear it by day.
+  - if:
+      - condition: template
+        value_template: >-
+          {{ night_hold not in ['', none] and goal is number
+             and ((night and held is none) or (not night and held is number)) }}
+    then:
+      - action: input_number.set_value
+        continue_on_error: true
+        target:
+          entity_id: "{{ night_hold }}"
+        data:
+          value: "{{ goal if night else hold_min }}"
+  # Each heating thermostat gets the goal, or the rest temperature while the
+  # room is warm enough (rest band).
+  - repeat:
+      for_each: "{{ climates }}"
+      sequence:
+        - if:
+            - condition: template
+              value_template: "{{ states(repeat.item) in heating_modes and goal is number }}"
+          then:
+            - variables:
+                setpoint: "{{ state_attr(repeat.item, 'temperature') | float(none) }}"
+                step: "{{ state_attr(repeat.item, 'target_temp_step') | float(0.5) or 0.5 }}"
+                lo: "{{ state_attr(repeat.item, 'min_temp') | float(5) }}"
+                hi: "{{ state_attr(repeat.item, 'max_temp') | float(35) }}"
+                # What the thermostat really holds for a value: inside its
+                # range, on its step.
+                rest_at: >-
+                  {% set d = [[rest_temperature | float, lo] | max, hi] | min %}
+                  {{ ((d / step) | round(0, 'ceil') * step) | round(2) }}
+                goal_at: >-
+                  {% set d = [[goal, lo] | max, hi] | min %}
+                  {{ ((d / step) | round(0) * step) | round(2) }}
+                reading: >-
+                  {% set x = state_attr(repeat.item, 'current_temperature') | float(none) %}
+                  {{ room_temp if room_temp is number else (x if x is number and -30 < x < 60 else none) }}
+                # A dial turn does not end a rest: judge by the setpoint before
+                # it. Values this automation sets (rest or goal) count as they are.
+                resting: >-
+                  {% set sp = setpoint %}
+                  {% set near = step / 2 %}
+                  {% if trigger.id == 'dial' and trigger.entity_id == repeat.item
+                        and sp is number and (sp - rest_at) | abs >= near and (sp - goal_at) | abs >= near %}
+                    {% set sp = trigger.from_state.attributes.temperature | float(none) %}
+                  {% endif %}
+                  {{ sp is number and sp < rest_at + near }}
+                # A new target (or the morning) starts fresh: rest only if the
+                # room is already warm enough for it.
+                rest: >-
+                  {% set band = rest_band | float(0) %}
+                  {% set carry = resting and trigger.id not in ['target', 'morning'] %}
+                  {{ band > 0 and reading is number and goal_at > rest_at
+                     and (reading >= goal or (carry and reading > goal - band)) }}
+                desired: "{{ rest_at if rest else goal_at }}"
+            - if:
+                - condition: template
+                  value_template: "{{ setpoint is number and (setpoint - desired) | abs >= step / 2 }}"
+              then:
+                - action: climate.set_temperature
+                  continue_on_error: true
+                  target:
+                    entity_id: "{{ repeat.item }}"
+                  data:
+                    temperature: "{{ desired }}"

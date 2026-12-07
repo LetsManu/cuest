@@ -1,0 +1,384 @@
+"""Leaving home (lights off, open windows) and smoke alarm blueprints."""
+
+from __future__ import annotations
+
+import pytest
+
+from homeassistant.core import ServiceCall
+from homeassistant.exceptions import HomeAssistantError
+from pytest_homeassistant_custom_component.common import async_mock_service
+
+from blueprint_harness import (
+    add_automation,
+    at,
+    automation_warnings,
+    mock_cuest,
+    mock_phone,
+    record_service_calls,
+    settle,
+)
+
+LEAVING = "leaving_home.yaml"
+SMOKE = "smoke_alarm.yaml"
+ADA = "person.ada"
+BEN = "person.ben"
+LIGHTS = ["light.kueche", "light.wohnzimmer"]
+KUECHE = "binary_sensor.kueche_fenster"
+BAD = "binary_sensor.bad_fenster"
+DOOR = "binary_sensor.balkontuer"
+
+
+def _messages(phone) -> list[str]:
+    return [c.data["message"] for c in phone if c.data["message"] != "clear_notification"]
+
+
+def failing_service(hass, domain: str, service: str) -> list[ServiceCall]:
+    calls: list[ServiceCall] = []
+
+    async def handle(call: ServiceCall) -> None:
+        calls.append(call)
+        raise HomeAssistantError("light bridge unreachable")
+
+    hass.services.async_register(domain, service, handle)
+    return calls
+
+
+# --- leaving home ---------------------------------------------------------------
+
+
+async def _leaving(hass, freezer, *, start="2026-12-08 10:00", windows=(KUECHE, BAD), lights_fail=False,
+                   **inputs):
+    await at(hass, freezer, start)
+    device, phone = mock_phone(hass)
+    if lights_fail:
+        off = failing_service(hass, "light", "turn_off")
+    else:
+        off = async_mock_service(hass, "light", "turn_off")
+    also = async_mock_service(hass, "homeassistant", "turn_off")
+    for person in (ADA, BEN):
+        hass.states.async_set(person, "home")
+    names = {KUECHE: "Küche Fenster", BAD: "Bad Fenster", DOOR: "Balkontür"}
+    for w in windows:
+        hass.states.async_set(w, "off", {"friendly_name": names[w]})
+    config = {"persons": [ADA, BEN], "lights": LIGHTS, "notify_devices": [device]}
+    if windows:
+        config["windows"] = list(windows)
+    config.update(inputs)
+    await add_automation(hass, LEAVING, config)
+    return phone, off, also
+
+
+async def _away(hass, freezer, when: str, *persons: str, state: str = "not_home") -> None:
+    await at(hass, freezer, when)
+    for person in persons or (ADA, BEN):
+        hass.states.async_set(person, state)
+    await settle(hass)
+
+
+async def _open(hass, *windows: str, state: str = "on") -> None:
+    for w in windows:
+        hass.states.async_set(w, state, hass.states.get(w).attributes)
+    await settle(hass)
+
+
+async def test_leaving_home(blueprints, freezer, caplog) -> None:
+    hass = blueprints
+    phone, off, also = await _leaving(hass, freezer)
+    await _open(hass, KUECHE)
+    await _away(hass, freezer, "2026-12-08 11:00")
+    await at(hass, freezer, "2026-12-08 11:04")
+    assert off == [] and phone == []
+    await at(hass, freezer, "2026-12-08 11:05")
+    assert [c.data for c in off] == [{"entity_id": LIGHTS}]
+    assert also == []
+    assert [(c.data["title"], c.data["message"]) for c in phone] == [
+        ("Everyone left", "Lights are off. Still open: Küche Fenster.")
+    ]
+    assert phone[0].data["data"]["tag"] == "cuest-leaving-t"
+    assert not automation_warnings(caplog)
+
+
+async def test_leaving_no_window_open_no_message(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, off, _ = await _leaving(hass, freezer)
+    await _open(hass, BAD, state="unavailable")
+    await _away(hass, freezer, "2026-12-08 11:00")
+    await at(hass, freezer, "2026-12-08 11:05")
+    assert len(off) == 1 and phone == []
+
+
+@pytest.mark.parametrize("open_,and_word,text", [
+    ((KUECHE, BAD), None, "Küche Fenster and Bad Fenster"),
+    ((KUECHE, BAD, DOOR), None, "Küche Fenster, Bad Fenster and Balkontür"),
+    ((KUECHE, DOOR), "und", "Küche Fenster und Balkontür"),
+])
+async def test_leaving_names_open_windows(blueprints, freezer, open_, and_word, text) -> None:
+    hass = blueprints
+    inputs = {"and_word": and_word} if and_word else {}
+    phone, _, _ = await _leaving(hass, freezer, windows=(KUECHE, BAD, DOOR), **inputs)
+    await _open(hass, *open_)
+    await _away(hass, freezer, "2026-12-08 11:00")
+    await at(hass, freezer, "2026-12-08 11:05")
+    assert _messages(phone) == [f"Lights are off. Still open: {text}."]
+
+
+async def test_leaving_also_off(blueprints, freezer) -> None:
+    hass = blueprints
+    others = ["switch.kaffeemaschine", "media_player.wohnzimmer"]
+    _, off, also = await _leaving(hass, freezer, also_off=others)
+    await _away(hass, freezer, "2026-12-08 11:00")
+    await at(hass, freezer, "2026-12-08 11:05")
+    assert len(off) == 1
+    assert [c.data for c in also] == [{"entity_id": others}]
+
+
+async def test_leaving_not_while_someone_is_home(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, off, _ = await _leaving(hass, freezer)
+    await _open(hass, KUECHE)
+    await _away(hass, freezer, "2026-12-08 11:00", ADA)
+    await at(hass, freezer, "2026-12-08 12:00")
+    assert off == [] and phone == []
+
+
+async def test_leaving_short_trip_does_nothing(blueprints, freezer) -> None:
+    hass = blueprints
+    _, off, _ = await _leaving(hass, freezer)
+    await _away(hass, freezer, "2026-12-08 11:00")
+    await _away(hass, freezer, "2026-12-08 11:03", ADA, state="home")
+    await at(hass, freezer, "2026-12-08 12:00")
+    assert off == []
+
+
+async def test_leaving_away_delay_input(blueprints, freezer) -> None:
+    hass = blueprints
+    _, off, _ = await _leaving(hass, freezer, away_delay={"hours": 0, "minutes": 15, "seconds": 0})
+    await _away(hass, freezer, "2026-12-08 11:00")
+    await at(hass, freezer, "2026-12-08 11:14")
+    assert off == []
+    await at(hass, freezer, "2026-12-08 11:15")
+    assert len(off) == 1
+
+
+async def test_leaving_at_night_has_no_quiet_hours(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, off, _ = await _leaving(hass, freezer, start="2026-12-08 23:00")
+    await _open(hass, BAD)
+    await _away(hass, freezer, "2026-12-08 23:30")
+    await at(hass, freezer, "2026-12-08 23:35")
+    assert len(off) == 1 and _messages(phone) == ["Lights are off. Still open: Bad Fenster."]
+
+
+async def test_leaving_without_windows_or_phones(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, off, _ = await _leaving(hass, freezer, windows=(), notify_devices=[])
+    await _away(hass, freezer, "2026-12-08 11:00")
+    await at(hass, freezer, "2026-12-08 11:05")
+    assert len(off) == 1 and phone == []
+
+
+async def test_leaving_lights_that_fail_still_tell_you(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, off, _ = await _leaving(hass, freezer, lights_fail=True)
+    await _open(hass, KUECHE)
+    await _away(hass, freezer, "2026-12-08 11:00")
+    await at(hass, freezer, "2026-12-08 11:05")
+    assert len(off) == 1
+    assert _messages(phone) == ["Lights are off. Still open: Küche Fenster."]
+
+
+async def test_leaving_german_wording(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, _, _ = await _leaving(
+        hass, freezer, title="Alle weg", message="Licht ist aus. Noch offen: {windows}.",
+        and_word="und",
+    )
+    await _open(hass, KUECHE, BAD)
+    await _away(hass, freezer, "2026-12-08 11:00")
+    await at(hass, freezer, "2026-12-08 11:05")
+    assert [(c.data["title"], c.data["message"]) for c in phone] == [
+        ("Alle weg", "Licht ist aus. Noch offen: Küche Fenster und Bad Fenster.")
+    ]
+
+
+# --- smoke alarm ------------------------------------------------------------------
+
+RAUCH = "binary_sensor.feuermelder_rauch"
+RAUCH2 = "binary_sensor.keller_rauch"
+PLAYING = "media_player.kueche"
+PAUSED = "media_player.wohnzimmer"
+SIREN = "siren.flur"
+ALARM = "Smoke detected: Feuermelder Rauch. Lights are on full. Check the house and get safe."
+CLEAR = "Feuermelder Rauch stopped. All clear."
+CRITICAL = {
+    "push": {"sound": {"name": "default", "critical": 1, "volume": 1.0}},
+    "ttl": 0,
+    "priority": "high",
+    "channel": "alarm_stream",
+    "tag": "cuest-smoke",
+}
+
+
+class Services(dict):
+    """Mocked smoke alarm services by name."""
+
+
+async def _smoke(hass, freezer, *, start="2026-12-09 02:00", lights_fail=False, **inputs):
+    await at(hass, freezer, start)
+    device, phone = mock_phone(hass)
+    calls = Services()
+    if lights_fail:
+        calls["light_on"] = failing_service(hass, "light", "turn_on")
+    else:
+        calls["light_on"] = async_mock_service(hass, "light", "turn_on")
+    calls["pause"] = async_mock_service(hass, "media_player", "media_pause")
+    calls["siren_on"] = async_mock_service(hass, "siren", "turn_on")
+    calls["siren_off"] = async_mock_service(hass, "siren", "turn_off")
+    hass.states.async_set(RAUCH, "off", {"friendly_name": "Feuermelder Rauch", "device_class": "smoke"})
+    hass.states.async_set(RAUCH2, "off", {"friendly_name": "Keller Rauch", "device_class": "smoke"})
+    hass.states.async_set(PLAYING, "playing")
+    hass.states.async_set(PAUSED, "paused")
+    config = {
+        "smoke_sensors": [RAUCH, RAUCH2],
+        "lights": LIGHTS,
+        "media_players": [PLAYING, PAUSED],
+        "siren": [SIREN],
+        "notify_devices": [device],
+    }
+    config.update(inputs)
+    await add_automation(hass, SMOKE, config)
+    return phone, calls
+
+
+async def _smoke_set(hass, freezer, when: str, entity: str, state: str) -> None:
+    await at(hass, freezer, when)
+    hass.states.async_set(entity, state, hass.states.get(entity).attributes)
+    await settle(hass)
+
+
+async def test_smoke_alarm(blueprints, freezer, caplog) -> None:
+    hass = blueprints
+    phone, calls = await _smoke(hass, freezer)
+    cuest = mock_cuest(hass)
+    order = record_service_calls(hass)
+    await _smoke_set(hass, freezer, "2026-12-09 03:00", RAUCH, "on")  # quiet hours
+    assert [c.data for c in calls["light_on"]] == [
+        {"entity_id": LIGHTS, "brightness_pct": 100, "color_temp_kelvin": 4000}
+    ]
+    assert [c.data for c in calls["pause"]] == [{"entity_id": [PLAYING]}]
+    assert [c.data for c in calls["siren_on"]] == [{"entity_id": [SIREN]}]
+    assert [(c.data["title"], c.data["message"]) for c in phone] == [("Smoke alarm", ALARM)]
+    assert phone[0].data["data"] == CRITICAL
+    # Still smoky: no all clear.
+    await at(hass, freezer, "2026-12-09 03:30")
+    assert len(phone) == 1
+    await _smoke_set(hass, freezer, "2026-12-09 03:40", RAUCH, "off")
+    await at(hass, freezer, "2026-12-09 03:40:30")
+    assert len(phone) == 1
+    await at(hass, freezer, "2026-12-09 03:41")
+    await at(hass, freezer, "2026-12-09 03:42")
+    assert [(c.data["title"], c.data["message"]) for c in phone][1:] == [("All clear", CLEAR)]
+    assert phone[1].data["data"] == {"tag": "cuest-smoke"}
+    assert [c.data for c in calls["siren_off"]] == [{"entity_id": [SIREN]}]
+    # Alarms are not games: Cuest is never called.
+    assert all(not s.startswith("cuest.") for s in order)
+    assert all(c == [] for c in cuest.values())
+    assert not automation_warnings(caplog)
+
+
+async def test_smoke_all_clear_needs_one_quiet_minute(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, _ = await _smoke(hass, freezer)
+    await _smoke_set(hass, freezer, "2026-12-09 03:00", RAUCH, "on")
+    await _smoke_set(hass, freezer, "2026-12-09 03:10", RAUCH, "off")
+    await _smoke_set(hass, freezer, "2026-12-09 03:10:40", RAUCH, "on")
+    await at(hass, freezer, "2026-12-09 03:20")
+    assert _messages(phone) == [ALARM]
+    await _smoke_set(hass, freezer, "2026-12-09 03:25", RAUCH, "off")
+    await at(hass, freezer, "2026-12-09 03:27")
+    assert _messages(phone) == [ALARM, CLEAR]
+
+
+async def test_smoke_all_clear_needs_every_sensor_off(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, _ = await _smoke(hass, freezer)
+    await _smoke_set(hass, freezer, "2026-12-09 03:00", RAUCH, "on")
+    await _smoke_set(hass, freezer, "2026-12-09 03:02", RAUCH2, "on")
+    await _smoke_set(hass, freezer, "2026-12-09 03:10", RAUCH, "off")
+    await at(hass, freezer, "2026-12-09 03:20")
+    assert _messages(phone) == [ALARM]
+    await _smoke_set(hass, freezer, "2026-12-09 03:30", RAUCH2, "off")
+    await at(hass, freezer, "2026-12-09 03:32")
+    assert _messages(phone) == [ALARM, CLEAR]
+
+
+async def test_smoke_sensor_gone_is_never_all_clear(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, calls = await _smoke(hass, freezer)
+    await _smoke_set(hass, freezer, "2026-12-09 03:00", RAUCH, "on")
+    await _smoke_set(hass, freezer, "2026-12-09 03:10", RAUCH, "unavailable")
+    await at(hass, freezer, "2026-12-09 04:00")
+    await at(hass, freezer, "2026-12-09 05:01")
+    assert _messages(phone) == [ALARM] and calls["siren_off"] == []
+    # After 2 h the run ends; a new alarm sounds again.
+    await _smoke_set(hass, freezer, "2026-12-09 05:10", RAUCH, "on")
+    assert _messages(phone) == [ALARM, ALARM]
+
+
+async def test_smoke_names_every_sensor_on(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, _ = await _smoke(hass, freezer)
+    await at(hass, freezer, "2026-12-09 03:00")
+    hass.states.async_set(RAUCH2, "on", hass.states.get(RAUCH2).attributes)
+    hass.states.async_set(RAUCH, "on", hass.states.get(RAUCH).attributes)
+    await settle(hass)
+    assert _messages(phone) == [
+        "Smoke detected: Feuermelder Rauch and Keller Rauch. Lights are on full. "
+        "Check the house and get safe."
+    ]
+
+
+async def test_smoke_minimal_inputs(blueprints, freezer) -> None:
+    """No players, no siren, no phones: the lights still go on."""
+    hass = blueprints
+    phone, calls = await _smoke(hass, freezer, media_players=[], siren=[], notify_devices=[])
+    await _smoke_set(hass, freezer, "2026-12-09 03:00", RAUCH, "on")
+    assert len(calls["light_on"]) == 1
+    assert calls["pause"] == [] and calls["siren_on"] == [] and phone == []
+    await _smoke_set(hass, freezer, "2026-12-09 03:10", RAUCH, "off")
+    await at(hass, freezer, "2026-12-09 03:12")
+    assert calls["siren_off"] == []
+
+
+async def test_smoke_no_player_playing(blueprints, freezer) -> None:
+    hass = blueprints
+    _, calls = await _smoke(hass, freezer)
+    hass.states.async_set(PLAYING, "idle")
+    await _smoke_set(hass, freezer, "2026-12-09 03:00", RAUCH, "on")
+    assert calls["pause"] == []
+
+
+async def test_smoke_lights_that_fail_still_alert(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, calls = await _smoke(hass, freezer, lights_fail=True)
+    await _smoke_set(hass, freezer, "2026-12-09 03:00", RAUCH, "on")
+    assert len(calls["light_on"]) == 1
+    assert _messages(phone) == [ALARM] and len(calls["siren_on"]) == 1
+    await _smoke_set(hass, freezer, "2026-12-09 03:10", RAUCH, "off")
+    await at(hass, freezer, "2026-12-09 03:12")
+    assert _messages(phone) == [ALARM, CLEAR]
+
+
+async def test_smoke_german_wording(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, _ = await _smoke(
+        hass, freezer, title="Rauchalarm", message="Rauch: {sensors}. Licht ist an. Raus hier.",
+        clear_title="Entwarnung", clear_message="{sensors}: kein Rauch mehr.", and_word="und",
+    )
+    await _smoke_set(hass, freezer, "2026-12-09 03:00", RAUCH, "on")
+    await _smoke_set(hass, freezer, "2026-12-09 03:10", RAUCH, "off")
+    await at(hass, freezer, "2026-12-09 03:12")
+    assert [(c.data["title"], c.data["message"]) for c in phone] == [
+        ("Rauchalarm", "Rauch: Feuermelder Rauch. Licht ist an. Raus hier."),
+        ("Entwarnung", "Feuermelder Rauch: kein Rauch mehr."),
+    ]

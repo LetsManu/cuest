@@ -1,0 +1,214 @@
+blueprint:
+  name: Cuest - robot vacuum care
+  description: >
+    Tells you when the robot vacuum needs a hand: a tank to fill or empty, a
+    filter or brush that is nearly worn out, or the robot being stuck for 5
+    minutes. Messages in quiet hours are skipped. With Cuest, each one also
+    adds a small quest, at most one per thing and week; the stuck robot joins
+    Cuest's own "Rescue the robot vacuum" quest.
+  domain: automation
+  source_url: https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/vacuum_care.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    vacuum:
+      name: Robot vacuum
+      description: The robot vacuum. When it is stuck for 5 minutes you hear about it.
+      selector:
+        entity:
+          filter:
+            domain: vacuum
+    attention_sensors:
+      name: Needs-a-hand sensors (optional)
+      description: >
+        Binary sensors that turn on when the robot or its dock needs a hand,
+        for example water shortage or a full dirty water tank. On for 5
+        minutes counts.
+      default: []
+      selector:
+        entity:
+          filter:
+            domain: binary_sensor
+          multiple: true
+    consumable_sensors:
+      name: Wear sensors (optional)
+      description: >
+        Sensors that count down the time left of a filter, brush or other
+        part. Dropping below the threshold counts.
+      default: []
+      selector:
+        entity:
+          filter:
+            domain: sensor
+          multiple: true
+    consumable_threshold:
+      name: Wear threshold
+      description: >
+        A wear sensor below this counts, in the unit the sensor shows (hours
+        for Roborock).
+      default: 10
+      selector:
+        number:
+          min: 0
+          max: 1000
+          step: 1
+          mode: box
+    notify_devices:
+      name: Phones (optional)
+      description: Phones with the Home Assistant Companion app that get the messages.
+      default: []
+      selector:
+        device:
+          integration: mobile_app
+          multiple: true
+    quiet_start:
+      name: Quiet hours start
+      description: Messages that fall inside quiet hours are skipped (the quest is still added).
+      default: "22:00:00"
+      selector:
+        time:
+    quiet_end:
+      name: Quiet hours end
+      description: End of quiet hours.
+      default: "07:00:00"
+      selector:
+        time:
+    cuest_sensor:
+      name: Cuest open quests sensor (optional)
+      description: >
+        Pick Cuest's open quests sensor to also add a Cuest quest. Leave empty
+        to only send messages.
+      default: ""
+      selector:
+        entity:
+          filter:
+            integration: cuest
+            domain: sensor
+    wording:
+      name: Wording
+      description: Texts of the messages and the quests.
+      collapsed: true
+      input:
+        title:
+          name: Title
+          description: Title of the messages.
+          default: Robot care
+          selector:
+            text:
+        message:
+          name: Message
+          description: >
+            Text when a sensor counts. {item} = the sensor's name without the
+            device name, for example "Water shortage".
+          default: "{item} needs a hand."
+          selector:
+            text:
+        stuck_message:
+          name: Stuck message
+          description: Text when the robot is stuck.
+          default: "The robot vacuum is stuck and would like some help."
+          selector:
+            text:
+        quest_title:
+          name: Quest title
+          description: Title of the Cuest quest for a sensor. {item} = the sensor's name without the device name.
+          default: "Robot care: {item}"
+          selector:
+            text:
+        stuck_quest_title:
+          name: Stuck quest title
+          description: >
+            Title of the Cuest quest when the robot is stuck. Keep "Rescue the
+            robot vacuum" to share one quest with Cuest's own robot vacuum
+            suggestion.
+          default: "Rescue the robot vacuum"
+          selector:
+            text:
+mode: queued
+max: 10
+max_exceeded: silent
+triggers:
+  - trigger: state
+    id: attention
+    entity_id: !input attention_sensors
+    to: "on"
+    for:
+      minutes: 5
+  # Only numbers count: unavailable or unknown never fire.
+  - trigger: numeric_state
+    id: wear
+    entity_id: !input consumable_sensors
+    below: !input consumable_threshold
+  - trigger: state
+    id: stuck
+    entity_id: !input vacuum
+    to: error
+    for:
+      minutes: 5
+variables:
+  vacuum: !input vacuum
+  notify_devices: !input notify_devices
+  quiet_start: !input quiet_start
+  quiet_end: !input quiet_end
+  cuest_sensor: !input cuest_sensor
+  title: !input title
+  message: !input message
+  stuck_message: !input stuck_message
+  quest_title: !input quest_title
+  stuck_quest_title: !input stuck_quest_title
+  use_cuest: "{{ cuest_sensor != '' and has_value(cuest_sensor) }}"
+  entity: "{{ trigger.entity_id }}"
+  stuck: "{{ trigger.id == 'stuck' }}"
+  # The sensor's name without its device's name: "Robo Water shortage" on
+  # device "Robo" is "Water shortage" (the name you gave the device counts).
+  item: >-
+    {% set name = state_attr(entity, 'friendly_name') or entity %}
+    {% set dev = device_id(entity) %}
+    {% set prefix = ((device_attr(dev, 'name_by_user') or device_attr(dev, 'name')) if dev else '') or '' %}
+    {% if prefix != '' and name.startswith(prefix ~ ' ') %}{{ name[(prefix | length) + 1:] | trim }}{% else %}{{ name }}{% endif %}
+  quiet: >-
+    {% set n = now().strftime('%H:%M:%S') %}
+    {{ (quiet_start < quiet_end and quiet_start <= n < quiet_end)
+       or (quiet_start > quiet_end and (n >= quiet_start or n < quiet_end)) }}
+  tag: "cuest-vacuum-care-{{ entity | slugify }}"
+  text: >-
+    {% if stuck %}{{ stuck_message }}{% else %}{{ (message or '') | string | replace('{item}', item) }}{% endif %}
+  quest_title_text: >-
+    {% if stuck %}
+      {% set t = (stuck_quest_title or '') | string | trim %}
+      {% if t == '' %}{% set t = 'Rescue the robot vacuum' %}{% endif %}
+    {% else %}
+      {% set t = (quest_title or '') | string | replace('{item}', item) | trim %}
+      {% if t == '' %}{% set t = 'Robot care: ' ~ item %}{% endif %}
+    {% endif %}
+    {{ t[:120] | trim }}
+  quest_key: >-
+    {% if stuck %}vacuum:{{ vacuum }}:error:{{ (trigger.to_state.last_changed | as_local).strftime('%Y-%m-%dT%H:%M') }}{% else %}vacuum:{{ entity }}:{{ now().strftime('%G-W%V') }}{% endif %}
+actions:
+  # F12: the message goes out with and without Cuest; the quest is extra.
+  - if:
+      - condition: template
+        value_template: "{{ not quiet }}"
+    then:
+      - repeat:
+          for_each: "{{ notify_devices }}"
+          sequence:
+            - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+              continue_on_error: true
+              data:
+                title: "{{ title }}"
+                message: "{{ text }}"
+                data:
+                  tag: "{{ tag }}"
+  - if:
+      - condition: template
+        value_template: "{{ use_cuest }}"
+    then:
+      - action: cuest.add_quest
+        continue_on_error: true
+        data:
+          title: "{{ quest_title_text }}"
+          minutes: "{{ 2 if stuck else 5 }}"
+          xp: 15
+          energy: low
+          dedupe_key: "{{ quest_key }}"

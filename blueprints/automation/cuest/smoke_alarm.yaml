@@ -1,0 +1,201 @@
+blueprint:
+  name: Cuest - smoke alarm
+  description: >
+    When a smoke, gas or carbon monoxide sensor goes off, this turns the
+    lights on full, pauses the music, sounds a siren and sends a critical
+    alert that breaks through silent mode and Do Not Disturb, at any hour.
+    When every sensor has been clear for a minute, an "All clear" message
+    replaces the alert. It never depends on Cuest and never adds a quest.
+  domain: automation
+  source_url: https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/smoke_alarm.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    smoke_sensors:
+      name: Smoke, gas and CO sensors
+      description: The alarm sounds when any of them turns on.
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+              device_class: smoke
+            - domain: binary_sensor
+              device_class: gas
+            - domain: binary_sensor
+              device_class: carbon_monoxide
+          multiple: true
+    lights:
+      name: Lights
+      description: Lights (or light groups) that go on at full brightness.
+      selector:
+        entity:
+          filter:
+            domain: light
+          multiple: true
+    media_players:
+      name: Media players (optional)
+      description: Players that are paused if they are playing, so you can hear the alarm.
+      default: []
+      selector:
+        entity:
+          filter:
+            domain: media_player
+          multiple: true
+    siren:
+      name: Sirens (optional)
+      description: Sirens to sound. They are switched off again with the all clear.
+      default: []
+      selector:
+        entity:
+          filter:
+            domain: siren
+          multiple: true
+    notify_devices:
+      name: Phones (optional)
+      description: >
+        Phones with the Home Assistant Companion app that get the critical
+        alert. On iPhone, allow critical alerts for the app once (Settings →
+        Notifications → Home Assistant).
+      default: []
+      selector:
+        device:
+          integration: mobile_app
+          multiple: true
+    wording:
+      name: Wording
+      description: Texts of the alert and the all clear.
+      collapsed: true
+      input:
+        title:
+          name: Title
+          description: Title of the alert.
+          default: Smoke alarm
+          selector:
+            text:
+        message:
+          name: Message
+          description: Text of the alert. {sensors} = the names of the sensors that are on.
+          default: "Smoke detected: {sensors}. Lights are on full. Check the house and get safe."
+          selector:
+            text:
+        clear_title:
+          name: All clear title
+          description: Title of the all clear.
+          default: All clear
+          selector:
+            text:
+        clear_message:
+          name: All clear message
+          description: Text of the all clear. {sensors} = the same names as in the alert.
+          default: "{sensors} stopped. All clear."
+          selector:
+            text:
+        and_word:
+          name: Word for "and"
+          description: Joins the last two names, as in "Kitchen, Hall and Cellar".
+          default: and
+          selector:
+            text:
+mode: single
+max_exceeded: silent
+triggers:
+  - trigger: state
+    entity_id: !input smoke_sensors
+    to: "on"
+variables:
+  smoke_sensors: !input smoke_sensors
+  media_players: !input media_players
+  siren: !input siren
+  notify_devices: !input notify_devices
+  title: !input title
+  message: !input message
+  clear_title: !input clear_title
+  clear_message: !input clear_message
+  and_word: !input and_word
+  sensor_names: >-
+    {% set on = smoke_sensors | select('is_state', 'on') | list %}
+    {% set on = on if on | count > 0 else [trigger.entity_id] %}
+    {% set ns = namespace(names=[]) %}
+    {% for s in on %}{% set ns.names = ns.names + [state_attr(s, 'friendly_name') or s] %}{% endfor %}
+    {% set n = ns.names %}
+    {% if n | count > 1 %}{{ n[:-1] | join(', ') }} {{ and_word }} {{ n[-1] }}{% else %}{{ n | join('') }}{% endif %}
+actions:
+  # Everything at once; one part that fails never holds up the others.
+  - parallel:
+      - action: light.turn_on
+        continue_on_error: true
+        target:
+          entity_id: !input lights
+        data:
+          brightness_pct: 100
+          color_temp_kelvin: 4000
+      - sequence:
+          - variables:
+              playing: "{{ media_players | select('is_state', 'playing') | list }}"
+          - if:
+              - condition: template
+                value_template: "{{ playing | count > 0 }}"
+            then:
+              - action: media_player.media_pause
+                continue_on_error: true
+                target:
+                  entity_id: "{{ playing }}"
+      - if:
+          - condition: template
+            value_template: "{{ siren | count > 0 }}"
+        then:
+          - action: siren.turn_on
+            continue_on_error: true
+            target:
+              entity_id: "{{ siren }}"
+      # Critical alert: `push.sound.critical` for iPhone; `ttl`, `priority`
+      # and the alarm channel for Android.
+      - repeat:
+          for_each: "{{ notify_devices }}"
+          sequence:
+            - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+              continue_on_error: true
+              data:
+                title: "{{ title }}"
+                message: "{{ (message or '') | string | replace('{sensors}', sensor_names) }}"
+                data:
+                  push:
+                    sound:
+                      name: default
+                      critical: 1
+                      volume: 1.0
+                  ttl: 0
+                  priority: high
+                  channel: alarm_stream
+                  tag: cuest-smoke
+  # All clear: every sensor `off` (not unavailable) for at least a minute. A
+  # level check, so a sensor that cleared while the alarm started counts.
+  - wait_template: >-
+      {% set ns = namespace(clear=smoke_sensors | count > 0) %}
+      {% for s in smoke_sensors %}
+        {% if not is_state(s, 'off') or states[s].last_changed > now() - timedelta(minutes=1) %}
+          {% set ns.clear = false %}
+        {% endif %}
+      {% endfor %}
+      {{ ns.clear }}
+    timeout:
+      hours: 2
+    continue_on_timeout: false
+  - if:
+      - condition: template
+        value_template: "{{ siren | count > 0 }}"
+    then:
+      - action: siren.turn_off
+        continue_on_error: true
+        target:
+          entity_id: "{{ siren }}"
+  - repeat:
+      for_each: "{{ notify_devices }}"
+      sequence:
+        - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+          continue_on_error: true
+          data:
+            title: "{{ clear_title }}"
+            message: "{{ (clear_message or '') | string | replace('{sensors}', sensor_names) }}"
+            data:
+              tag: cuest-smoke

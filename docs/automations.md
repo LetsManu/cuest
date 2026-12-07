@@ -40,10 +40,11 @@ example to skip a reminder when its quest is already done.
 
 ### Quiet hours and gentle reminders
 
-Every blueprint that sends notifications has **Quiet hours start** (default
+Blueprints that send reminders have **Quiet hours start** (default
 22:00) and **Quiet hours end** (default 07:00). A reminder that falls inside
-them either waits until the morning (laundry, fresh air) or is skipped. The
-smoke alarm always sounds.
+them either waits until the morning (laundry, fresh air) or is skipped. Two
+blueprints have no quiet hours: the smoke alarm always sounds, and leaving
+home tells you about open windows as you leave.
 
 Reminders that repeat stop after a set number of times (**Max reminders**)
 and get friendlier each time, never stricter. All notifications are optional:
@@ -409,6 +410,256 @@ first_message: "Die Luft im {room} ist dick ({reading}). 5 Minuten lüften hilft
 repeat_message: "Frische Luft fürs {room}, wann es passt."
 quest_title: "{room} 5 Minuten lüften"
 cuest_sensor: sensor.cuest_open_quests
+```
+
+## Robot vacuum: clean while everyone is away
+
+[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FLetsManu%2Fcuest%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcuest%2Fvacuum_when_away.yaml)
+
+Import URL:
+`https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/vacuum_when_away.yaml`
+
+When everyone in **People** has been away for **Away for** (10 minutes), the
+robot vacuum starts, so it never cleans around your feet. A person in a zone
+such as "Work" counts as away; a person whose state is `unknown` does not.
+
+The robot only starts when:
+
+- it is on its dock (`docked`) or `idle`, not while it is cleaning, on its way
+  back or unavailable;
+- today is one of the **Days**;
+- it is outside quiet hours (default 22:00 to 07:00);
+- on Saturday and Sunday it is **Weekend start** (10:00) or later;
+- it has not been started by this automation in the last **Hours between
+  runs** (20).
+
+If everyone leaves too early (during quiet hours, or on a weekend morning),
+the robot starts when that time ends, as long as everyone is still away. If
+someone came back in between, nothing happens until the next time everyone
+leaves.
+
+With **Send home on arrival** on, the robot goes back to its dock when someone
+comes home while it is still cleaning (up to 3 hours after the start). A robot
+that has finished and is docked again is left alone.
+
+**Without Cuest and with Cuest:** this blueprint does the same either way. If
+you pick phones, they get "The robot is cleaning while you're out."
+
+| Input | What it does | Default |
+|---|---|---|
+| Robot vacuum | The robot to start. | required |
+| People | Everyone who lives here. | required |
+| Away for | How long everyone must be away first. | 10 minutes |
+| Days | Days on which the robot may start. | every day |
+| Weekend start | Earliest start on Saturday and Sunday. | 10:00 |
+| Hours between runs | The robot is started at most this often. | 20 |
+| Send home on arrival | Back to the dock when someone comes home. | off |
+| Phones (optional) | Phones that hear when the robot starts. | none |
+| Quiet hours start / end | No start in between. | 22:00 / 07:00 |
+| Wording | Title and message. | English texts |
+
+Example inputs in German (Wording section):
+
+```yaml
+vacuum: vacuum.saugroboter
+persons: [person.you, person.partner]
+weekend_start: "10:00:00"
+return_on_arrival: true
+title: Saugroboter
+message: "Der Saugroboter putzt, während ihr weg seid."
+```
+
+## Robot vacuum: care reminders
+
+[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FLetsManu%2Fcuest%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcuest%2Fvacuum_care.yaml)
+
+Import URL:
+`https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/vacuum_care.yaml`
+
+This blueprint tells you when the robot vacuum or its dock needs a hand:
+
+- a **needs-a-hand sensor** (a binary sensor such as "Water shortage") stays
+  on for 5 minutes: "Water shortage needs a hand.";
+- a **wear sensor** (time left of a filter or brush) drops below **Wear
+  threshold**: "Filter time left needs a hand.";
+- the robot itself is stuck (its state is `error`) for 5 minutes: "The robot
+  vacuum is stuck and would like some help."
+
+The name in the message is the sensor's name without the device name, so
+"Saros 20 Water shortage" on the device "Saros 20" becomes "Water shortage".
+If you renamed the device, your name is the one that is left out. Short blips
+(a tank that is back in place within 5 minutes, the robot freeing itself) are
+ignored. A wear sensor that is `unavailable` or `unknown` never counts.
+
+**Which Roborock entities to pick.** The core **Roborock** integration
+creates these entities; some only appear after the robot's first full clean.
+Look on the robot's and the dock's device pages, under *Diagnostic*:
+
+- Needs-a-hand sensors, from the robot: *Water shortage*; from the dock
+  (its own device, named `<robot name> Dock`): *Dirty water box*, *Clean
+  water box* and, if your dock has one, *Cleaning fluid*. Each one is on
+  when it needs you.
+- Wear sensors, from the robot: *Filter time left*, *Main brush time left*,
+  *Side brush time left*, *Sensor time left*; from the dock: *Maintenance
+  brush time left* and *Strainer time left*. Home Assistant shows all of
+  them in **hours**, so the default threshold of 10 means "10 hours of
+  cleaning left". A new filter starts at about 150 hours, a main brush at
+  about 300.
+- Leave out *Mop attached*, *Water box attached*, *Mop drying* and
+  *Cleaning*: they are on in normal use. Also leave out the text sensors
+  `Vacuum error` and `Dock error` (they are not on or off); a stuck robot is
+  already covered by the robot itself.
+
+If you changed a wear sensor's unit in Home Assistant, set the threshold in
+that unit. Other robot brands work the same way with their own sensors.
+
+**Quiet hours:** a message that falls in quiet hours is skipped. With Cuest,
+the quest is still added.
+
+**Without Cuest:** only the messages.
+
+**With Cuest:** the message goes out as well, and each item also adds a
+quest "Robot care: Water shortage" (5 minutes, 15 XP) with the key
+`vacuum:<sensor>:<week>`, for example
+`vacuum:binary_sensor.saros_20_water_shortage:2026-W50`, so the same item makes
+at most one quest a week. A stuck robot adds "Rescue the robot vacuum"
+(2 minutes, 15 XP) with the key `vacuum:<robot>:error:<time>`. If you also
+ticked the robot vacuum in Cuest's *Devices found*, Cuest suggests its own
+"Rescue the robot vacuum" quest; both share one quest because the title is
+the same. Keep that title in the Wording section for this to work.
+
+| Input | What it does | Default |
+|---|---|---|
+| Robot vacuum | The robot; stuck for 5 minutes counts. | required |
+| Needs-a-hand sensors (optional) | Binary sensors that are on when a hand is needed. | none |
+| Wear sensors (optional) | Time-left sensors of filters, brushes and other parts. | none |
+| Wear threshold | Below this counts, in the sensor's unit. | 10 |
+| Phones (optional) | Phones that get the messages. | none |
+| Quiet hours start / end | No messages in between. | 22:00 / 07:00 |
+| Cuest open quests sensor (optional) | Turns on the Cuest quests. | empty |
+| Wording | Title, messages and quest titles. `{item}` is the sensor's name without the device name. | English texts |
+
+Example inputs in German (Wording section):
+
+```yaml
+vacuum: vacuum.saros_20
+attention_sensors:
+  - binary_sensor.saros_20_water_shortage
+  - binary_sensor.saros_20_dock_dirty_water_box
+  - binary_sensor.saros_20_dock_clean_water_box
+consumable_sensors:
+  - sensor.saros_20_filter_time_left
+  - sensor.saros_20_main_brush_time_left
+  - sensor.saros_20_side_brush_time_left
+title: Saugroboter
+message: "{item}: bitte kurz nachsehen."
+stuck_message: "Der Saugroboter steckt fest und hätte gern Hilfe."
+quest_title: "Saugroboter: {item}"
+cuest_sensor: sensor.cuest_open_quests
+```
+
+The `{item}` names come from Home Assistant, so they follow its language
+setting (for example "Filter time left" in English).
+
+## Leaving home: lights off, windows check
+
+[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FLetsManu%2Fcuest%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcuest%2Fleaving_home.yaml)
+
+Import URL:
+`https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/leaving_home.yaml`
+
+When everyone in **People** has been away for **Away for** (5 minutes), the
+**Lights** go off, and so do the switches and media players in **Also turn
+off** (a coffee machine, the TV). If a window or door in **Windows** is still
+open, your phones get "Lights are off. Still open: Küche Fenster." With every
+window closed, no message is sent. A sensor that is `unavailable` does not
+count as open.
+
+There are no quiet hours here: you just left, so you want to know at once,
+whatever the time. A light or switch that does not answer does not stop the
+window message.
+
+**Without Cuest and with Cuest:** this blueprint does the same either way.
+
+| Input | What it does | Default |
+|---|---|---|
+| People | Everyone who lives here. | required |
+| Away for | How long everyone must be away first. | 5 minutes |
+| Lights | Lights or light groups to turn off. | required |
+| Also turn off (optional) | Switches and media players to turn off. | none |
+| Windows (optional) | Window and door sensors to check. | none |
+| Phones (optional) | Phones that hear about open windows. | none |
+| Wording | Title, message and the word for "and". `{windows}` is the list of open windows. | English texts |
+
+Example inputs in German (Wording section):
+
+```yaml
+persons: [person.you, person.partner]
+lights: [light.alle_lichter]
+also_off: [switch.kaffeemaschine]
+windows: [binary_sensor.kueche_fenster, binary_sensor.balkontuer]
+title: Alle weg
+message: "Licht ist aus. Noch offen: {windows}."
+and_word: und
+```
+
+## Smoke alarm
+
+[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FLetsManu%2Fcuest%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcuest%2Fsmoke_alarm.yaml)
+
+Import URL:
+`https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/smoke_alarm.yaml`
+
+When any smoke, gas or carbon monoxide sensor turns on, all of this happens
+at once, at any hour (quiet hours do not apply):
+
+- the **Lights** go on at full brightness, in neutral white where the light
+  can do it;
+- **Media players** that are playing are paused, so you can hear the alarm;
+- the **Sirens** sound;
+- your phones get a **critical alert**: "Smoke detected: Feuermelder Rauch.
+  Lights are on full. Check the house and get safe." On iPhone it plays a
+  sound even in silent mode and Do Not Disturb; on Android it uses the alarm
+  channel.
+
+When every sensor has been `off` for a minute, the sirens are switched off
+and an "All clear" message ("Feuermelder Rauch stopped. All clear.") replaces
+the alert. A sensor that becomes `unavailable` (for example a detector that
+lost its battery or its radio) is not taken as all clear. After 2 hours
+without an all clear the automation stops waiting, and the next alarm starts
+it again. Lights stay on; turn them off yourself.
+
+**Critical alerts on iPhone.** Critical alerts need their own permission:
+on the phone, check that **Critical Alerts** is on under **Settings →
+Notifications → Home Assistant**. Send yourself a test (turn a sensor on by
+hand, or use its test button) before you rely on it.
+
+**Never depends on Cuest.** The smoke alarm has no Cuest input and never adds
+a quest: alarms are not games. It works the same with Cuest stopped,
+uninstalled or unreachable. It does depend on Home Assistant, your sensors'
+radio (for example Zigbee) and your phones' connection, so keep the
+detectors' own sirens: this blueprint adds to them, it does not replace them.
+
+| Input | What it does | Default |
+|---|---|---|
+| Smoke, gas and CO sensors | Binary sensors of class smoke, gas or carbon monoxide. | required |
+| Lights | Lights or light groups that go on full. | required |
+| Media players (optional) | Players to pause if they are playing. | none |
+| Sirens (optional) | Sirens to sound until the all clear. | none |
+| Phones (optional) | Phones that get the critical alert. | none |
+| Wording | Titles, messages and the word for "and". `{sensors}` is the list of sensors that went on. | English texts |
+
+Example inputs in German (Wording section):
+
+```yaml
+smoke_sensors: [binary_sensor.feuermelder_rauch]
+lights: [light.alle_lichter]
+media_players: [media_player.wohnzimmer]
+title: Rauchalarm
+message: "Rauch: {sensors}. Das Licht ist voll an. Schau nach und bring dich in Sicherheit."
+clear_title: Entwarnung
+clear_message: "{sensors}: kein Rauch mehr. Entwarnung."
+and_word: und
 ```
 
 ## Finish a quest with an NFC tag

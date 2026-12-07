@@ -138,6 +138,12 @@
     },
     "action_failed": {
       "message": "The Cuest server could not do that. Please try again."
+    },
+    "invalid_quest": {
+      "message": "Cuest could not take this quest. Check the title and numbers."
+    },
+    "expires_in_past": {
+      "message": "The end time is already over. Pick a time in the future."
     }
   },
   "services": {
@@ -156,6 +162,10 @@
         "person": {
           "name": "Person",
           "description": "Who did it. Defaults to the person calling the service."
+        },
+        "dedupe_key": {
+          "name": "Quest key",
+          "description": "Complete the newest quest with this key. End it with * to match a prefix, like waste:*."
         }
       }
     },
@@ -174,6 +184,40 @@
         "person": {
           "name": "Person",
           "description": "Who starts it. Defaults to the person calling the service."
+        },
+        "dedupe_key": {
+          "name": "Quest key",
+          "description": "Start the newest quest with this key. End it with * to match a prefix, like waste:*."
+        }
+      }
+    },
+    "add_quest": {
+      "name": "Add quest",
+      "description": "Add a quest. Returns its ID and whether it was new.",
+      "fields": {
+        "title": {
+          "name": "Title",
+          "description": "What needs doing (up to 120 characters)."
+        },
+        "minutes": {
+          "name": "Minutes",
+          "description": "How long it takes, 1 to 240. Default 5."
+        },
+        "xp": {
+          "name": "XP",
+          "description": "XP reward, 0 to 200. Default 20."
+        },
+        "energy": {
+          "name": "Energy",
+          "description": "How much energy it takes: low, medium or high. Default low."
+        },
+        "dedupe_key": {
+          "name": "Quest key",
+          "description": "A key that keeps the same chore from being added twice."
+        },
+        "expires": {
+          "name": "Ends at",
+          "description": "When the quest quietly goes away. Without a time zone, your Home Assistant time zone is used."
         }
       }
     }

@@ -1,10 +1,16 @@
 """Tests for cuest.complete_quest and cuest.start_quest."""
 
 from conftest import PLAYER_ADA, PLAYER_BEN, quest
+import json
+import re
+from pathlib import Path
+
 import pytest
+import voluptuous as vol
 
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
+from custom_components.cuest.client import CuestNotConnected
 from custom_components.cuest.const import DOMAIN
 
 
@@ -65,3 +71,164 @@ async def test_unlinked_person_raises_no_player(cuest) -> None:
         )
     assert err.value.translation_key == "no_player"
     assert client.api_calls == []
+
+
+def keyed(qid, title, key, created):
+    return {**quest(qid, title, created), "dedupeKey": key, "expiresAt": None}
+
+
+async def _setup_keys(hass, client):
+    client.push({
+        "type": "snapshot",
+        "players": [PLAYER_BEN, PLAYER_ADA],
+        "quests": [
+            keyed("k1", "Carry out bins", "waste:a:2026-12-02", "2026-12-02T10:00:00.000Z"),
+            keyed("k2", "Carry out bins", "waste:a:2026-12-09", "2026-12-09T10:00:00.000Z"),
+            keyed("k3", "Hang up laundry", "laundry:w:1", "2026-12-10T10:00:00.000Z"),
+        ],
+    })
+    await hass.async_block_till_done()
+
+
+async def test_add_quest_sends_body_and_returns_response(cuest, freezer) -> None:
+    hass, client, _ = cuest
+    await hass.config.async_set_time_zone("Europe/Vienna")
+    freezer.move_to("2026-12-08 11:00:00+00:00")  # 12:00 in Vienna
+    client.api_result = (201, {"id": "q9", "title": "Carry out Biotonne"})
+    data = {
+        "title": "Carry out Biotonne", "xp": 15,
+        "dedupe_key": "waste:x:2026-12-09", "expires": "2026-12-12 00:00:00",
+    }
+    res = await hass.services.async_call(
+        DOMAIN, "add_quest", data, blocking=True, return_response=True
+    )
+    assert client.api_calls == [("POST", "/api/quests", {
+        "title": "Carry out Biotonne", "minutes": 5, "xp": 15, "energy": "low",
+        "dedupeKey": "waste:x:2026-12-09", "expiresAt": "2026-12-11T23:00:00+00:00",
+    })]
+    assert res == {"quest_id": "q9", "title": "Carry out Biotonne", "created": True}
+
+    client.api_result = (200, {"id": "q9", "title": "Carry out Biotonne"})
+    res = await hass.services.async_call(
+        DOMAIN, "add_quest", data, blocking=True, return_response=True
+    )
+    assert res["created"] is False
+
+
+async def test_add_quest_minimal_body_and_title_clamp(cuest) -> None:
+    hass, client, _ = cuest
+    client.api_result = (201, {"id": "q1", "title": "x"})
+    await hass.services.async_call(
+        DOMAIN, "add_quest", {"title": "  " + "a" * 150 + "  ", "dedupe_key": ""}, blocking=True
+    )
+    assert client.api_calls == [("POST", "/api/quests", {
+        "title": "a" * 120, "minutes": 5, "xp": 20, "energy": "low",
+    })]
+
+
+@pytest.mark.parametrize("data", [
+    {"title": ""}, {"title": "   "}, {"title": "A", "minutes": 0},
+    {"title": "A", "minutes": 241}, {"title": "A", "xp": 500}, {"title": "A", "xp": -1},
+    {"title": "A", "energy": "huge"}, {"title": "A", "dedupe_key": "k" * 201},
+    {"title": "A", "expires": "nonsense"}, {},
+])
+async def test_add_quest_validation(cuest, data) -> None:
+    hass, client, _ = cuest
+    with pytest.raises((vol.Invalid, ServiceValidationError)):
+        await hass.services.async_call(DOMAIN, "add_quest", data, blocking=True)
+    assert client.api_calls == []
+
+
+async def test_add_quest_error_paths(cuest, freezer) -> None:
+    hass, client, _ = cuest
+    freezer.move_to("2026-12-08 11:00:00+00:00")
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(
+            DOMAIN, "add_quest", {"title": "A", "expires": "2026-12-08 11:00:00+00:00"},
+            blocking=True,
+        )
+    assert err.value.translation_key == "expires_in_past"
+    assert client.api_calls == []
+
+    client.api_result = (400, {"error": "invalid"})
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(DOMAIN, "add_quest", {"title": "A"}, blocking=True)
+    assert err.value.translation_key == "invalid_quest"
+
+    client.api_result = (500, {})
+    with pytest.raises(HomeAssistantError) as err:
+        await hass.services.async_call(DOMAIN, "add_quest", {"title": "A"}, blocking=True)
+    assert err.value.translation_key == "action_failed"
+
+    async def boom(*args, **kwargs):
+        raise CuestNotConnected
+    client.api = boom
+    with pytest.raises(HomeAssistantError) as err:
+        await hass.services.async_call(DOMAIN, "add_quest", {"title": "A"}, blocking=True)
+    assert err.value.translation_key == "not_connected"
+
+
+async def test_add_quest_without_response(cuest) -> None:
+    hass, client, _ = cuest
+    client.api_result = (201, {"id": "q9", "title": "A"})
+    assert await hass.services.async_call(DOMAIN, "add_quest", {"title": "A"}, blocking=True) is None
+    assert len(client.api_calls) == 1
+
+
+async def test_complete_by_dedupe_key_exact_and_prefix(cuest) -> None:
+    hass, client, _ = cuest
+    await _setup_keys(hass, client)
+    await hass.services.async_call(DOMAIN, "complete_quest", {"dedupe_key": "waste:*"}, blocking=True)
+    await hass.services.async_call(
+        DOMAIN, "start_quest", {"dedupe_key": "waste:a:2026-12-02"}, blocking=True
+    )
+    assert client.api_calls == [
+        ("POST", "/api/quests/k2/done", {"playerId": "p2"}),
+        ("POST", "/api/quests/k1/start", {"playerId": "p2"}),
+    ]
+    client.api_calls.clear()
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(DOMAIN, "complete_quest", {"dedupe_key": "nope:*"}, blocking=True)
+    assert err.value.translation_key == "quest_not_found"
+    assert client.api_calls == []
+
+
+async def test_lookup_order_id_then_key_then_title(cuest) -> None:
+    hass, client, _ = cuest
+    await _setup_keys(hass, client)
+    await hass.services.async_call(
+        DOMAIN, "complete_quest",
+        {"quest_id": "k3", "dedupe_key": "waste:*", "template_title": "Carry out bins"}, blocking=True,
+    )
+    await hass.services.async_call(
+        DOMAIN, "complete_quest",
+        {"dedupe_key": "laundry:w:1", "template_title": "Carry out bins"}, blocking=True,
+    )
+    assert [c[1] for c in client.api_calls] == ["/api/quests/k3/done", "/api/quests/k3/done"]
+
+
+async def test_empty_strings_count_as_unset(cuest) -> None:
+    hass, client, _ = cuest
+    await _setup_keys(hass, client)
+    await hass.services.async_call(
+        DOMAIN, "complete_quest",
+        {"quest_id": "", "dedupe_key": "laundry:w:1", "template_title": "", "person": ""}, blocking=True,
+    )
+    assert client.api_calls == [("POST", "/api/quests/k3/done", {"playerId": "p2"})]
+
+
+def test_new_strings_are_kind() -> None:
+    bad = re.compile(r"\b(overdue|late|failed|missed|penalty|broken|dead|offline|error|fault)\b", re.I)
+    base = Path("custom_components/cuest")
+    strings = json.loads((base / "strings.json").read_text())
+    assert strings == json.loads((base / "translations/en.json").read_text())
+    assert (base / "strings.json").read_text() == (base / "translations/en.json").read_text()
+    texts = [e["message"] for e in strings["exceptions"].values()]
+    for svc in strings["services"].values():
+        texts += [svc["name"], svc["description"]]
+        for f in svc["fields"].values():
+            texts += [f["name"], f["description"]]
+    assert "add_quest" in strings["services"]
+    assert {"invalid_quest", "expires_in_past"} <= set(strings["exceptions"])
+    for t in texts:
+        assert not bad.search(t), t

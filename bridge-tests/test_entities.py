@@ -110,3 +110,44 @@ async def test_streak_sensor(cuest) -> None:
     assert ben.state == "unknown"  # PLAYER_BEN has no streak field
     assert ben.attributes["best_streak"] == 0
     assert ben.attributes["chest_keys"] == 0
+
+
+def _keyed(qid, title, key, status="open"):
+    return {**quest(qid, title, status=status), "dedupeKey": key, "expiresAt": None}
+
+
+async def test_open_quests_attributes(cuest) -> None:
+    hass, client, _ = cuest
+    client.push({
+        "type": "snapshot", "players": [PLAYER_ADA],
+        "quests": [
+            _keyed("q1", "Dishes", "a:1"), _keyed("q2", "Bins", None),
+            _keyed("q3", "Tidy", "b:2", status="whenever"),
+        ],
+        "questOfDay": "q1",
+        "stats": {"day": "2026-12-08", "doneToday": 2, "week": "2026-W50", "doneWeek": 5, "xpWeek": 130},
+    })
+    await hass.async_block_till_done()
+    attrs = _entity(hass, "cuest_open_quests").attributes
+    assert attrs["quests"] == ["Dishes", "Bins"]
+    assert attrs["quest_keys"] == ["a:1", "b:2"]
+    assert attrs["quest_of_day"] == "Dishes"
+    assert (attrs["done_today"], attrs["done_week"], attrs["xp_week"]) == (2, 5, 130)
+    assert attrs["stats_day"] == "2026-12-08"
+
+
+async def test_open_quests_attributes_without_stats(cuest) -> None:
+    hass, client, _ = cuest
+    await _push(hass, client, [PLAYER_ADA], [quest("q1", "Dishes")])
+    attrs = _entity(hass, "cuest_open_quests").attributes
+    assert attrs["quest_keys"] == []
+    assert attrs["quest_of_day"] is None
+    assert (attrs["done_today"], attrs["done_week"], attrs["xp_week"]) == (0, 0, 0)
+    assert attrs["stats_day"] is None
+
+
+async def test_quest_of_day_not_live_is_none(cuest) -> None:
+    hass, client, _ = cuest
+    client.push({"type": "snapshot", "players": [], "quests": [quest("q1", "Dishes")], "questOfDay": "gone"})
+    await hass.async_block_till_done()
+    assert _entity(hass, "cuest_open_quests").attributes["quest_of_day"] is None

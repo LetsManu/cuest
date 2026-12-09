@@ -68,6 +68,22 @@ blueprint:
           filter:
             domain: binary_sensor
           multiple: true
+    airing_ok:
+      name: Only when (optional)
+      description: >
+        Sensors or toggles that say airing makes sense now, for example a
+        template binary sensor that is on while the outside air is drier
+        than inside. With them, a reminder only goes out while one is on;
+        it comes once one turns on while the room is still stuffy, and no
+        repeat follows once all are off.
+      default: []
+      selector:
+        entity:
+          filter:
+            domain:
+              - binary_sensor
+              - input_boolean
+          multiple: true
     airing_minutes:
       name: Airing time (minutes)
       description: How long a window must be open to count as aired.
@@ -203,8 +219,22 @@ triggers:
          and states(co2_sensor) | float > co2_threshold | float }}
     for:
       minutes: 10
+  - trigger: state
+    id: gate
+    entity_id: !input airing_ok
+    to: "on"
 variables:
   room_name: !input room_name
+  airing_ok: !input airing_ok
+  gate_ok: "{{ airing_ok | count == 0 or airing_ok | select('is_state', 'on') | list | count > 0 }}"
+  hum_high: >-
+    {{ humidity_sensor != '' and is_number(states(humidity_sensor))
+       and states(humidity_sensor) | float > humidity_threshold | float }}
+  co2_high: >-
+    {{ co2_sensor != '' and is_number(states(co2_sensor))
+       and states(co2_sensor) | float > co2_threshold | float }}
+  # What fired: humidity or CO2 (for the airing gate, whichever is high).
+  kind: "{{ 'co2' if trigger.id == 'co2' or (trigger.id == 'gate' and co2_high and not hum_high) else 'humidity' }}"
   windows: !input windows
   airing_minutes: !input airing_minutes
   repeat_minutes: !input repeat_minutes
@@ -236,11 +266,11 @@ variables:
   use_cuest: "{{ cuest_sensor != '' and has_value(cuest_sensor) and state_attr(cuest_sensor, 'stats_day') is not none }}"
   tag: "cuest-airing-{{ this.entity_id.split('.')[1] }}"
   # The reading that fired: its sensor, threshold and the "fresh again" level.
-  sensor: "{{ co2_sensor if trigger.id == 'co2' else humidity_sensor }}"
-  fresh_below: "{{ (co2_threshold if trigger.id == 'co2' else humidity_threshold) | float - 5 }}"
+  sensor: "{{ co2_sensor if kind == 'co2' else humidity_sensor }}"
+  fresh_below: "{{ (co2_threshold if kind == 'co2' else humidity_threshold) | float - 5 }}"
   value: "{{ states(sensor) | float(none) if sensor != '' else none }}"
   reading_text: >-
-    {% if value is number %}{{ value | round(0) | int }} {{ 'ppm' if trigger.id == 'co2' else '%' }}{% endif %}
+    {% if value is number %}{{ value | round(0) | int }} {{ 'ppm' if kind == 'co2' else '%' }}{% endif %}
   last_age_hours: >-
     {% set last = this.attributes.last_triggered if this is not none else none %}
     {{ ((now().timestamp() - as_timestamp(last)) / 3600) if last else none }}
@@ -272,6 +302,8 @@ variables:
 conditions:
   - condition: template
     value_template: "{{ value is number }}"
+  - condition: template
+    value_template: "{{ gate_ok and (trigger.id != 'gate' or hum_high or co2_high) }}"
   - condition: template
     value_template: "{{ windows | select('is_state', 'on') | list | count == 0 }}"
   - condition: template
@@ -354,6 +386,13 @@ actions:
             - condition: template
               value_template: "{{ outcome in ['aired', 'fresh'] }}"
           then: *handled
+        # The outside air is not drier any more: no further reminder.
+        - if:
+            - condition: template
+              value_template: >-
+                {{ airing_ok | count > 0 and airing_ok | select('is_state', 'on') | list | count == 0 }}
+          then:
+            - stop: Airing does not help right now.
         - repeat:
             for_each: "{{ phones }}"
             sequence:

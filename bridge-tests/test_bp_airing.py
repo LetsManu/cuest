@@ -410,3 +410,39 @@ async def test_airing_without_phones(blueprints, freezer) -> None:
     await _set(hass, freezer, "2026-12-08 08:50", HUM, "68")
     await at(hass, freezer, "2026-12-08 09:00")
     assert [c.data for c in calls["add_quest"]] == [QUEST]
+
+
+GATE = "binary_sensor.luften_sinnvoll"
+
+
+async def test_airing_waits_for_drier_outside_air(blueprints, freezer) -> None:
+    hass = blueprints
+    hass.states.async_set(GATE, "off")
+    phone, calls = await _setup(hass, freezer, airing_ok=[GATE])
+    await _set(hass, freezer, "2026-12-08 08:50", HUM, "68")
+    await at(hass, freezer, "2026-12-08 09:30")
+    assert phone == [] and calls["add_quest"] == []
+    # The outside air gets drier while the room is still damp: remind now.
+    await _set(hass, freezer, "2026-12-08 09:40", GATE, "on")
+    assert _messages(phone) == [FIRST]
+    assert len(calls["add_quest"]) == 1
+
+
+async def test_airing_gate_on_with_dry_room_does_nothing(blueprints, freezer) -> None:
+    hass = blueprints
+    hass.states.async_set(GATE, "off")
+    phone, calls = await _setup(hass, freezer, airing_ok=[GATE])
+    await _set(hass, freezer, "2026-12-08 09:40", GATE, "on")
+    await at(hass, freezer, "2026-12-08 10:30")
+    assert phone == [] and calls["add_quest"] == []
+
+
+async def test_airing_no_repeat_once_outside_air_is_wet(blueprints, freezer) -> None:
+    hass = blueprints
+    hass.states.async_set(GATE, "on")
+    phone, calls = await _setup(hass, freezer, airing_ok=[GATE])
+    await _set(hass, freezer, "2026-12-08 08:50", HUM, "68")
+    await at(hass, freezer, "2026-12-08 09:00")
+    await _set(hass, freezer, "2026-12-08 09:10", GATE, "off")
+    await at(hass, freezer, "2026-12-08 11:00")
+    assert _messages(phone) == [FIRST]

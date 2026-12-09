@@ -479,3 +479,53 @@ describe('target helper rune', () => {
     expect(() => el.setConfig({ entity: 'input_number.x', current: 'light.y' })).toThrow(/sensor or climate/);
   });
 });
+
+describe('rune window line', () => {
+  const temp = st('20.5', { unit_of_measurement: '°C', device_class: 'temperature' });
+  const states = (a = 'off', b = 'off') => ({ 'sensor.room': temp, 'binary_sensor.w1': st(a), 'binary_sensor.w2': st(b) });
+
+  it('says a window is open while any of them is open', async () => {
+    const el = await mount(TAG, { entity: 'sensor.room', windows: ['binary_sensor.w1', 'binary_sensor.w2'] }, fakeHass({ states: states('off', 'on') }));
+    expect(text(el)).toContain('Window open');
+    expect(root(el).querySelector('.win.open')).toBeTruthy();
+    expectClean(el);
+  });
+
+  it('shows nothing while all are closed, unless a closed text is given', async () => {
+    const el = await mount(TAG, { entity: 'sensor.room', windows: 'binary_sensor.w1' }, fakeHass({ states: states() }));
+    expect(root(el).querySelector('.win')).toBeNull();
+    const el2 = await mount(
+      TAG,
+      { entity: 'sensor.room', windows: ['binary_sensor.w1'], window_text: 'Fenster offen', window_closed_text: 'Fenster zu' },
+      fakeHass({ states: states() }),
+    );
+    expect(text(el2)).toContain('Fenster zu');
+    expect(root(el2).querySelector('.win.open')).toBeNull();
+  });
+
+  it('uses the own open text and ignores unavailable windows', async () => {
+    const el = await mount(
+      TAG,
+      { entity: 'sensor.room', windows: ['binary_sensor.w1', 'binary_sensor.w2'], window_text: 'Fenster offen' },
+      fakeHass({ states: states('unavailable', 'on') }),
+    );
+    expect(text(el)).toContain('Fenster offen');
+    const el2 = await mount(TAG, { entity: 'sensor.room', windows: ['binary_sensor.w1'] }, fakeHass({ states: states('unavailable') }));
+    expect(root(el2).querySelector('.win')).toBeNull();
+  });
+
+  it('redraws when a window opens', async () => {
+    const h = fakeHass({ states: states() });
+    const el = await mount(TAG, { entity: 'sensor.room', windows: ['binary_sensor.w1'] }, h);
+    expect(text(el)).not.toContain('Window open');
+    (el as unknown as { hass: unknown }).hass = fakeHass({ states: states('on') });
+    await (el as unknown as { updateComplete: Promise<unknown> }).updateComplete;
+    expect(text(el)).toContain('Window open');
+  });
+
+  it('only takes binary sensors', async () => {
+    const el = document.createElement(TAG) as CuestRuneGauge;
+    expect(() => el.setConfig({ entity: 'sensor.x', windows: ['light.y'] })).toThrow(/binary_sensor/);
+    expect(() => el.setConfig({ entity: 'sensor.x', windows: 5 })).toThrow(/windows/);
+  });
+});

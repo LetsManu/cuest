@@ -33,6 +33,10 @@ interface RuneConfig {
   min?: number;
   max?: number;
   controls: boolean;
+  /** Windows (or doors) of the room: a line under the label says when one is open. */
+  windows?: string[];
+  window_text?: string;
+  window_closed_text?: string;
 }
 
 export interface RuneView {
@@ -152,6 +156,8 @@ export class CuestRuneGauge extends ArcaneCard<RuneConfig> {
       .btn{width:48px;height:48px;min-width:48px;min-height:48px;border-radius:12px;border:2px solid ${u(A.panelBorder)};background:${u(A.bg)};font:700 20px ${u(FONT_BODY)};cursor:pointer;padding:0}
       .btn.cool{color:${u(A.manaFrom)}}
       .btn.warm{color:${u(A.emberText)};border-color:${u(A.rim)}}
+      .win{font-size:12px;color:${u(A.muted)}}
+      .win.open{color:${u(A.emberText)};font-weight:700}
       .gauge-sub{font-family:${u(FONT_BODY)};font-variant-numeric:tabular-nums}
     `,
   ];
@@ -185,6 +191,15 @@ export class CuestRuneGauge extends ArcaneCard<RuneConfig> {
     if (raw.min !== undefined && raw.min !== null) cfg.min = v.num(raw, 'min', TAG, { def: 0 });
     if (raw.max !== undefined && raw.max !== null) cfg.max = v.num(raw, 'max', TAG, { def: 100 });
     if ((cfg.min ?? 0) >= (cfg.max ?? 100)) throw new ConfigError(`${TAG}: "min" must be below "max"`);
+    const w = raw.windows;
+    if (w !== undefined && w !== null && w !== '') {
+      const list = typeof w === 'string' ? [w] : v.list(raw, 'windows', TAG);
+      cfg.windows = list.map((x) => v.entity({ windows: x }, 'windows', TAG, ['binary_sensor'], true) as string);
+      const open = v.str(raw, 'window_text', TAG);
+      if (open) cfg.window_text = open;
+      const closed = v.str(raw, 'window_closed_text', TAG);
+      if (closed) cfg.window_closed_text = closed;
+    }
     return cfg;
   }
 
@@ -195,7 +210,7 @@ export class CuestRuneGauge extends ArcaneCard<RuneConfig> {
   }
 
   protected signature(h: HomeAssistant): string {
-    const ids = [this.config.entity, this.config.climate, this.config.current].filter((x): x is string => !!x);
+    const ids = [this.config.entity, this.config.climate, this.config.current, ...(this.config.windows ?? [])].filter((x): x is string => !!x);
     return JSON.stringify(ids.map((id) => { const s = h.states[id]; return s ? [s.state, s.attributes] : null; }));
   }
 
@@ -299,6 +314,15 @@ export class CuestRuneGauge extends ArcaneCard<RuneConfig> {
     return this._pending;
   }
 
+  /** "Window open" while any listed window is open; unavailable ones count as unknown, not open. */
+  private windowLine(h: HomeAssistant): TemplateResult | typeof nothing {
+    const ws = this.config.windows;
+    if (!ws?.length) return nothing;
+    if (ws.some((id) => h.states[id]?.state === 'on')) return html`<span class="win open" role="status">${this.config.window_text ?? C.runeWindowOpen}</span>`;
+    const closed = this.config.window_closed_text;
+    return closed && ws.some((id) => h.states[id]?.state === 'off') ? html`<span class="win">${closed}</span>` : nothing;
+  }
+
   protected render(): TemplateResult | typeof nothing {
     const h = this._hass;
     if (!h || !this.config) return nothing;
@@ -325,6 +349,7 @@ export class CuestRuneGauge extends ArcaneCard<RuneConfig> {
       </svg>
       <div class="side">
         <span class="label">${view.label}</span>
+        ${this.windowLine(h)}
         ${view.adjust
           ? html`<div class="btns">
               <button type="button" class="btn cool" aria-label="${C.runeCooler}" @click=${() => this.tap(-1, view)}>−</button>

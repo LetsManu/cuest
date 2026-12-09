@@ -88,6 +88,7 @@ export const ARCANE_COPY = {
   runeTo: '{Rune} rune · to {t}',
   runeNow: 'now {v}',
   runeResting: '{Rune} rune · resting',
+  runeWindowOpen: 'Window open',
   runeNames: { fire: 'Fire', water: 'Water', arcane: 'Arcane' },
   runeAria: '{Rune} rune: {centre}',
   runeAriaSub: '{Rune} rune: {centre}, {sub}',

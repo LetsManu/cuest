@@ -212,6 +212,9 @@ temperature is left out, and a sensor rune shows "—" with an empty arc.
 | `name` | friendly name | Shown in the title. |
 | `controls` | `true` | `false` hides the buttons and makes the card compact. |
 | `min`, `max` | sensors: 0 and 100 | Scale of a sensor. `min` must be below `max`. |
+| `windows` | none | One or more `binary_sensor.*` windows or doors of the room. While any is open, a line under the title says so. |
+| `window_text` | `Window open` | Text of that line, e.g. `Fenster offen`. |
+| `window_closed_text` | none | Shown (muted) while all are closed, e.g. `Fenster zu`. Without it, nothing shows then. |
 
 ```yaml
 type: custom:cuest-rune-gauge

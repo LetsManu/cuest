@@ -402,6 +402,13 @@ the morning. The rest band still works overnight.
 the room is kept **Eco drop** (3 °C) cooler, also overnight. The
 [eco while away](#heating-eco-while-away) blueprint switches it for you.
 
+**Vacation (optional):** pick a toggle helper as **Vacation switch**. While
+it is on, the room is heated to at most the **Vacation temperature** (16 °C);
+a room set cooler stays cooler. A second
+[eco while away](#heating-eco-while-away) automation with **Away for** set to
+a day (and a larger **Near home**, since warming up takes longer) switches
+it.
+
 **Room sensor (optional):** a temperature sensor somewhere in the room (not
 on the radiator). Its reading decides the rest band, and it is sent to the
 thermostats' **external temperature inputs** every 10 minutes and on every
@@ -424,6 +431,8 @@ either way.
 | Thermostat sensor choice | Select entities set to external / internal. | none |
 | Eco switch | Toggle helper(s); while on, the room is cooler by the eco drop. | none |
 | Eco drop | How much cooler with eco on. | 3 °C |
+| Vacation switch | Toggle helper(s); while on, the room is heated to at most the vacation temperature. | none |
+| Vacation temperature | Most the room is heated to on vacation. | 16 °C |
 | Bedtime hold helper | Second number helper; turns the bedtime hold on. | none |
 | Bedtime / Morning | The bedtime hold's hours. | 22:00 / 05:30 |
 
@@ -514,6 +523,19 @@ bedroom that gets stuffy at 02:00 gets its reminder at 07:00. If the room was
 aired or the air got fresh during the night, no reminder and no quest come in
 the morning.
 
+**Only when (optional):** sensors or toggles that say airing helps right now.
+A good one is a template binary sensor that is on while the outside dew
+point is lower than inside (the outside air is drier, whatever the
+temperature):
+
+```yaml
+{{ state_attr('weather.home', 'dew_point') | float(99) < states('sensor.inside_dew_point') | float(-99) - 1 }}
+```
+
+While all of them are off, no round starts; when one turns on while the room
+is still stuffy, the round starts then. A round already running sends no
+repeat once all are off.
+
 **Without Cuest:** only the reminders. Airing clears them from your phones.
 
 **With Cuest:** the first reminder also adds the quest "Air the Schlafzimmer
@@ -532,6 +554,7 @@ player).
 | CO2 sensor (optional) | The room's CO2 sensor. | empty |
 | CO2 threshold | Remind above this for 10 minutes. | 1200 ppm |
 | Windows (optional) | Window contact sensors of the room. | none |
+| Only when (optional) | Binary sensors / toggles; remind only while one is on. | none |
 | Airing time (minutes) | How long a window must be open to count. | 5 |
 | Repeat after (minutes) | Minutes between reminders. | 45 |
 | Max reminders | Most reminders per round, the first included. | 2 |

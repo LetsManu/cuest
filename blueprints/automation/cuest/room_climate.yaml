@@ -113,6 +113,29 @@ blueprint:
           max: 10
           step: 0.5
           unit_of_measurement: °C
+    vacation_switch:
+      name: Vacation switch (optional)
+      description: >
+        A toggle helper (input_boolean). While it is on, the room is kept at
+        most at the vacation temperature (a cooler room is not warmed up).
+        A second "heating eco while away" automation with a long away time
+        (a day) can turn it on and off.
+      default: []
+      selector:
+        entity:
+          filter:
+            domain: input_boolean
+          multiple: true
+    vacation_temperature:
+      name: Vacation temperature
+      description: The most the room is heated to while the vacation switch is on.
+      default: 16
+      selector:
+        number:
+          min: 5
+          max: 25
+          step: 0.5
+          unit_of_measurement: °C
     night_hold:
       name: Bedtime hold helper (optional)
       description: >
@@ -149,6 +172,10 @@ triggers:
   - trigger: state
     id: eco
     entity_id: !input eco_switch
+    to: ~
+  - trigger: state
+    id: eco
+    entity_id: !input vacation_switch
     to: ~
   - trigger: state
     id: dial
@@ -190,6 +217,8 @@ variables:
   sensor_selects: !input sensor_selects
   eco_switch: !input eco_switch
   eco_drop: !input eco_drop
+  vacation_switch: !input vacation_switch
+  vacation_temperature: !input vacation_temperature
   night_hold: !input night_hold
   night_start: !input night_start
   night_end: !input night_end
@@ -222,7 +251,11 @@ variables:
     {{ held if night and held is number else t }}
   # Eco (everyone away) lowers it, also overnight.
   eco: "{{ eco_switch | select('is_state', 'on') | list | count > 0 }}"
-  goal: "{{ base - eco_drop | float(0) if base is number and eco else base }}"
+  # Vacation caps it (and never warms a room set cooler).
+  vacation: "{{ vacation_switch | select('is_state', 'on') | list | count > 0 }}"
+  goal: >-
+    {% set g = base - eco_drop | float(0) if base is number and eco else base %}
+    {{ [g, vacation_temperature | float(g)] | min if g is number and vacation else g }}
 actions:
   # The thermostats use the room sensor while it reports, else their own
   # (also after the room sensor is removed from this automation).

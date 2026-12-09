@@ -290,3 +290,36 @@ async def test_eco_at_bedtime_stores_the_plain_target(blueprints, freezer) -> No
     hass.states.async_set(ECO, "off")
     await settle(hass)
     assert calls[-1] == ("climate.set_temperature", A, 20.0)
+
+
+VAC = "input_boolean.heizung_urlaub"
+
+
+async def test_vacation_caps_the_room(blueprints, freezer) -> None:
+    hass = blueprints
+    hass.states.async_set(VAC, "off")
+    hass.states.async_set(ECO, "off")
+    calls = await _setup(hass, freezer, eco_switch=[ECO], eco_drop=3,
+                         vacation_switch=[VAC], vacation_temperature=16)
+    hass.states.async_set(VAC, "on")
+    await settle(hass)
+    assert calls == [("climate.set_temperature", A, 16.0)]
+    # Eco on top of vacation: the lower one wins.
+    hass.states.async_set(ECO, "on")
+    await settle(hass)
+    assert calls[-1] == ("climate.set_temperature", A, 16.0)
+    hass.states.async_set(VAC, "off")
+    await settle(hass)
+    assert calls[-1] == ("climate.set_temperature", A, 17.0)
+    hass.states.async_set(ECO, "off")
+    await settle(hass)
+    assert calls[-1] == ("climate.set_temperature", A, 20.0)
+
+
+async def test_vacation_never_raises_a_cool_room(blueprints, freezer) -> None:
+    hass = blueprints
+    hass.states.async_set(VAC, "on")
+    calls = await _setup(hass, freezer, target=15, vacation_switch=[VAC], vacation_temperature=16)
+    _climate(hass, A, temperature=22)
+    await settle(hass)
+    assert calls[-1] == ("climate.set_temperature", A, 15.0)

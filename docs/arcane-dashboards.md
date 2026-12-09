@@ -105,9 +105,11 @@ on: none on gives none lit, otherwise at least 1 and at most 5 lit. The clock
 uses Home Assistant's time zone, or the browser's when your profile's time
 zone setting says so. The `phone` and `wide` variants show `outside` and `inside`.
 
-The village can also show what the house is doing. Each part appears only when
-its entity is set, except the shooting stars, which always cross the sky now
-and then. Smoke, the door and the robot belong to the village, so the `wide`
+The village can also show what the house is doing. The big house always has a
+chimney and a (closed) front door, and a shooting star crosses the sky every
+half minute or so. Smoke follows `heating`, or any thermostat that reports
+heating when `heating` is not set; the door, the weather and the robot follow
+their own entities. Smoke, the door and the robot belong to the village, so the `wide`
 variant accepts those settings but does not draw them; weather falls in both.
 Motion stops when the device asks for reduced motion: the door is still drawn
 open and the robot still sits where it is.
@@ -379,7 +381,7 @@ or what `hold_action` says.
 | `state_text` | the state | `wide` only: replaces the state text. |
 | `tap_action` | toggle for light, switch, input_boolean and fan; activate for scene and script; press for button; otherwise more-info | `action`: `toggle`, `call-service`, `more-info`, `navigate` or `none`. With `navigate`: `navigation_path`, a path starting with `/` (for example `/config/automation/edit/<id>`). With `call-service`: `service` and optional `data`. A `tap_action` without `action` toggles a light, switch, input_boolean or fan tile; for any other tile, or with a `service`, `action` is required. |
 | `hold_action` | more-info | `action`: `more-info`, `navigate` (with `navigation_path`) or `none`. |
-| `spin` | none | `state` (text or list) and optional `entity` (default: the tile's). The icon turns slowly while that entity is in one of the states. |
+| `spin` | none | `state` (text or list) and optional `entity` (default: the tile's). The icon turns slowly while that entity is in one of the states. `wide` and `scene` tiles need an `icon` for this. |
 | `glow` | none | Same shape. The tile glows gold while matched. |
 
 ```yaml

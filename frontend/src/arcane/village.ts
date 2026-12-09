@@ -4,6 +4,8 @@ import type { HomeAssistant } from '../hass-types';
 
 const LONG_OPEN_MS = 5 * 60_000;
 
+const has = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
+
 const stateOf = (h: HomeAssistant, id: string | undefined): string | undefined => (id ? h.states[id]?.state : undefined);
 
 /**
@@ -48,7 +50,7 @@ const WEATHER: Record<string, WeatherKind> = {
 /** What falls over the village right now. */
 export function weatherKind(h: HomeAssistant, id: string | undefined): WeatherKind {
   const s = stateOf(h, id);
-  return (s !== undefined && Object.hasOwn(WEATHER, s) ? WEATHER[s] : undefined) ?? 'none';
+  return (s !== undefined && has(WEATHER, s) ? WEATHER[s] : undefined) ?? 'none';
 }
 
 export type VacuumMode = 'none' | 'roam' | 'return' | 'park' | 'error';
@@ -58,5 +60,5 @@ const VACUUM: Record<string, VacuumMode> = { cleaning: 'roam', returning: 'retur
 /** Where the little robot is in the village. */
 export function vacuumMode(h: HomeAssistant, id: string | undefined): VacuumMode {
   const s = stateOf(h, id);
-  return (s !== undefined && Object.hasOwn(VACUUM, s) ? VACUUM[s] : undefined) ?? 'none';
+  return (s !== undefined && has(VACUUM, s) ? VACUUM[s] : undefined) ?? 'none';
 }

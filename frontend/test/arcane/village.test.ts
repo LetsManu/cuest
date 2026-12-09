@@ -55,3 +55,18 @@ describe('vacuumMode', () => {
     expect(vacuumMode(fakeHass(), undefined)).toBe('none');
   });
 });
+
+describe('older browsers', () => {
+  it('maps weather and vacuum without Object.hasOwn', () => {
+    const o = Object as unknown as { hasOwn?: unknown };
+    const saved = o.hasOwn;
+    delete o.hasOwn;
+    try {
+      expect(weatherKind(one('weather.w', 'rainy'), 'weather.w')).toBe('rain');
+      expect(vacuumMode(one('vacuum.r', 'cleaning'), 'vacuum.r')).toBe('roam');
+      expect(weatherKind(one('weather.w', 'constructor'), 'weather.w')).toBe('none');
+    } finally {
+      o.hasOwn = saved;
+    }
+  });
+});

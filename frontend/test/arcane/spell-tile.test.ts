@@ -579,3 +579,16 @@ describe('spell tile spin and glow', () => {
     expect(reduced).toMatch(/\.glowing[^{]*\{[^}]*animation:\s*none/);
   });
 });
+
+describe('spell tile glow without an entity', () => {
+  it('updates the glow of a call-service tile when the glow entity changes', async () => {
+    type El = HTMLElement & { hass: unknown };
+    const h = (g: string) => fakeHass({ states: { 'binary_sensor.g': st(g) } });
+    const cfg = { name: 'Erledigt', variant: 'wide', tap_action: { action: 'call-service', service: 'script.turn_on' }, glow: { entity: 'binary_sensor.g', state: 'on' } };
+    const el = await mount<El>(TAG, cfg, h('off'));
+    expect(tile(el).classList.contains('glowing')).toBe(false);
+    el.hass = h('on');
+    await done(el);
+    expect(tile(el).classList.contains('glowing')).toBe(true);
+  });
+});

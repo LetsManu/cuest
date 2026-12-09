@@ -390,3 +390,17 @@ describe('header scene', () => {
     expect(mk({ door: 'not an id' })).toThrow(/"door"/);
   });
 });
+
+describe('shooting star timing', () => {
+  it('sends one streak every 20 to 40 seconds, never on a regular beat', async () => {
+    const el = await mount(TAG, {}, fakeHass());
+    const shoots = Array.from(root(el).querySelectorAll<HTMLElement>('.shoot'));
+    const durs = new Set(shoots.map((s) => s.style.animationDuration));
+    expect(durs.size).toBe(1);
+    const period = parseFloat([...durs][0]);
+    const delays = shoots.map((s) => parseFloat(s.style.animationDelay)).sort((a, b) => a - b);
+    const gaps = delays.map((d, i) => (i + 1 < delays.length ? delays[i + 1] : delays[0] + period) - d);
+    for (const g of gaps) expect(g).toBeGreaterThanOrEqual(20), expect(g).toBeLessThanOrEqual(40);
+    expect(new Set(gaps).size).toBeGreaterThan(1);
+  });
+});

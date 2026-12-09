@@ -50,11 +50,12 @@ const STARS_WIDE = [
   { left: '88%', top: '22px', delay: 2.2 },
 ];
 
-// Shooting stars: different periods so they never fall into one rhythm; each is visible ~4 % of its cycle.
+// Shooting stars: one shared 90 s cycle with uneven offsets, so a streak crosses every 26-33 s in a different spot;
+// each is visible ~1.5 % of the cycle (about 1.3 s).
 const SHOOTS = [
-  { left: '78%', top: '14px', dur: 23, delay: 3 },
-  { left: '52%', top: '30px', dur: 31, delay: 11 },
-  { left: '92%', top: '8px', dur: 37, delay: 19 },
+  { left: '78%', top: '14px', dur: 90, delay: 0 },
+  { left: '52%', top: '30px', dur: 90, delay: 26 },
+  { left: '92%', top: '8px', dur: 90, delay: 59 },
 ];
 
 /** Deterministic particle layout: n items spread across the width with staggered delays. */
@@ -119,7 +120,7 @@ export class CuestArcaneHeader extends ArcaneCard<HeaderConfig> {
         .orbitem .val{font-size:16px}
       }
       .shoot{position:absolute;width:70px;height:2px;border-radius:2px;opacity:0;background:linear-gradient(90deg,${u(A.goldText)},transparent);animation:shoot linear infinite}
-      @keyframes shoot{0%{opacity:0;transform:translate(0,0) rotate(-20deg)}1%{opacity:1}4%{opacity:0;transform:translate(-170px,62px) rotate(-20deg)}100%{opacity:0;transform:translate(-170px,62px) rotate(-20deg)}}
+      @keyframes shoot{0%{opacity:0;transform:translate(0,0) rotate(-20deg)}0.4%{opacity:1}1.5%{opacity:0;transform:translate(-170px,62px) rotate(-20deg)}100%{opacity:0;transform:translate(-170px,62px) rotate(-20deg)}}
       .smoke{fill:#B9B3C9;transform-box:fill-box;transform-origin:center;opacity:0;animation:puff 4.5s ease-out infinite}
       @keyframes puff{0%{opacity:0;transform:translate(0,0) scale(.6)}15%{opacity:.5}100%{opacity:0;transform:translate(12px,-22px) scale(1.7)}}
       .door{transform-box:fill-box;transform-origin:0 50%;transition:transform .9s ease}

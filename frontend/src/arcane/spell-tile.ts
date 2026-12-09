@@ -204,10 +204,11 @@ export class CuestSpellTile extends ArcaneCard<TileConfig> {
   }
 
   protected signature(h: HomeAssistant): string {
-    const s = this.config.entity ? h.states[this.config.entity] : undefined;
-    if (!s) return '';
     const c = this.config;
-    return JSON.stringify([s.state, s.attributes.brightness, s.attributes.friendly_name, this.groupOn(h, s), matches(h, c.spin, c.entity), matches(h, c.glow, c.entity)]);
+    const s = c.entity ? h.states[c.entity] : undefined;
+    const motion = [matches(h, c.spin, c.entity), matches(h, c.glow, c.entity)];
+    if (!s) return JSON.stringify([null, ...motion]);
+    return JSON.stringify([s.state, s.attributes.brightness, s.attributes.friendly_name, this.groupOn(h, s), ...motion]);
   }
 
   disconnectedCallback(): void {

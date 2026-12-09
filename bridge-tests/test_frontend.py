@@ -1,10 +1,17 @@
 """The dashboard card is served and the NFC blueprint is valid."""
 
+import hashlib
 from pathlib import Path
 
 from homeassistant.util.yaml import load_yaml
 
 ROOT = Path(__file__).parent.parent
+FRONTEND = ROOT / "custom_components/cuest/frontend"
+
+
+def versioned(url: str, name: str) -> str:
+    """The URL the frontend gets: a hash of the file, so a new version is never taken from cache."""
+    return f"{url}?v={hashlib.sha256((FRONTEND / name).read_bytes()).hexdigest()[:12]}"
 
 
 async def test_card_served(cuest, hass_client):
@@ -38,14 +45,14 @@ async def test_arcane_registered_as_extra_js(cuest):
     hass, _, _ = cuest
     from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
 
-    assert "/cuest/cuest-arcane.js" in hass.data[DATA_EXTRA_MODULE_URL].urls
+    assert versioned("/cuest/cuest-arcane.js", "cuest-arcane.js") in hass.data[DATA_EXTRA_MODULE_URL].urls
 
 
 async def test_card_registered_as_extra_js(cuest):
     hass, _, _ = cuest
     from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
 
-    assert "/cuest/cuest-card.js" in hass.data[DATA_EXTRA_MODULE_URL].urls
+    assert versioned("/cuest/cuest-card.js", "cuest-card.js") in hass.data[DATA_EXTRA_MODULE_URL].urls
 
 
 def test_blueprint_parses():
@@ -62,8 +69,16 @@ async def test_reload_does_not_register_card_twice(cuest):
 
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
-    assert list(hass.data[DATA_EXTRA_MODULE_URL].urls).count("/cuest/cuest-card.js") == 1
-    assert list(hass.data[DATA_EXTRA_MODULE_URL].urls).count("/cuest/cuest-arcane.js") == 1
+    urls = list(hass.data[DATA_EXTRA_MODULE_URL].urls)
+    assert sum(u.startswith("/cuest/cuest-card.js") for u in urls) == 1
+    assert sum(u.startswith("/cuest/cuest-arcane.js") for u in urls) == 1
+
+
+async def test_versioned_url_is_served(cuest, hass_client):
+    client = await hass_client()
+    resp = await client.get(versioned("/cuest/cuest-arcane.js", "cuest-arcane.js"))
+    assert resp.status == 200
+    assert "cuest-rune-gauge" in await resp.text()
 
 
 async def test_panel_served(cuest, hass_client):
@@ -84,7 +99,7 @@ async def test_panel_registered_once_and_removed_on_last_unload(cuest):
     assert panel.require_admin is False
     assert panel.config["_panel_custom"] == {
         "name": "cuest-panel",
-        "module_url": "/cuest/cuest-panel.js",
+        "module_url": versioned("/cuest/cuest-panel.js", "cuest-panel.js"),
         "embed_iframe": False,
         "trust_external": False,
     }

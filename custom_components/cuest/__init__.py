@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 from homeassistant.components import frontend
@@ -32,6 +33,11 @@ PANEL_URL_PATH = "cuest"
 _PANEL_STATIC = f"{DOMAIN}_panel_static"
 
 
+def _versioned(url: str, path: Path) -> str:
+    """The URL with a hash of the file, so browsers fetch each new version instead of a cached one."""
+    return f"{url}?v={hashlib.sha256(path.read_bytes()).hexdigest()[:12]}"
+
+
 async def _async_register_card(hass: HomeAssistant) -> None:
     """Serve the dashboard cards and load them in the frontend, once per HA run."""
     if hass.data.get(_CARD_REGISTERED):
@@ -42,8 +48,11 @@ async def _async_register_card(hass: HomeAssistant) -> None:
             StaticPathConfig(ARCANE_URL, str(ARCANE_PATH), cache_headers=False),
         ]
     )
-    frontend.add_extra_js_url(hass, CARD_URL)
-    frontend.add_extra_js_url(hass, ARCANE_URL)
+    card, arcane = await hass.async_add_executor_job(
+        lambda: (_versioned(CARD_URL, CARD_PATH), _versioned(ARCANE_URL, ARCANE_PATH))
+    )
+    frontend.add_extra_js_url(hass, card)
+    frontend.add_extra_js_url(hass, arcane)
     hass.data[_CARD_REGISTERED] = True
 
 
@@ -56,6 +65,7 @@ async def _async_register_panel(hass: HomeAssistant) -> None:
         hass.data[_PANEL_STATIC] = True
     if PANEL_URL_PATH in hass.data.get(frontend.DATA_PANELS, {}):
         return
+    module_url = await hass.async_add_executor_job(_versioned, PANEL_URL, PANEL_PATH)
     frontend.async_register_built_in_panel(
         hass,
         "custom",
@@ -65,7 +75,7 @@ async def _async_register_panel(hass: HomeAssistant) -> None:
         config={
             "_panel_custom": {
                 "name": "cuest-panel",
-                "module_url": PANEL_URL,
+                "module_url": module_url,
                 "embed_iframe": False,
                 "trust_external": False,
             }

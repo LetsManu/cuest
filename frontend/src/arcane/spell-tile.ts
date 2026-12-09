@@ -59,8 +59,7 @@ export function matches(h: HomeAssistant, m: Match | undefined, fallback?: strin
   return !!m && !!s && m.state.includes(s.state);
 }
 
-const readMatch = (raw: Record<string, unknown>, key: 'spin' | 'glow'): Match | undefined => {
-  const x = raw[key];
+const readMatch = (x: unknown, key: 'spin' | 'glow'): Match | undefined => {
   if (x === undefined || x === null) return undefined;
   if (!isObject(x)) throw new ConfigError(`${TAG}: "${key}" must be an object with state and an optional entity`);
   const where = `${TAG}: "${key}"`;
@@ -152,9 +151,9 @@ export class CuestSpellTile extends ArcaneCard<TileConfig> {
     }
     const st = v.str(raw, 'state_text', TAG);
     if (st) cfg.state_text = st;
-    const spin = readMatch(raw, 'spin');
+    const spin = readMatch(raw.spin, 'spin');
     if (spin) cfg.spin = spin;
-    const glow = readMatch(raw, 'glow');
+    const glow = readMatch(raw.glow, 'glow');
     if (glow) cfg.glow = glow;
     const ta = raw.tap_action;
     if (ta !== undefined && ta !== null) {

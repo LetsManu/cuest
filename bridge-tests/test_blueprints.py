@@ -140,6 +140,17 @@ def test_no_literal_entity_ids(file: str) -> None:
             assert not (isinstance(value, str) and ENTITY_ID.match(value)), (key, value)
 
 
+@pytest.mark.parametrize("file", FILES)
+def test_no_deprecated_device_attributes(file: str) -> None:
+    # HA 2027.10 drops device_attr(..., 'config_entries') and 'primary_config_entry'
+    # (as the only lookup); 'config_entry_id' replaces them.
+    text = (BLUEPRINT_DIR / file).read_text()
+    assert "'config_entries')" not in text
+    for line in text.splitlines():
+        if "'primary_config_entry'" in line:
+            assert "'config_entry_id'" in line, line
+
+
 def _kind(text: str) -> None:
     assert not SHAME.search(text), text
     assert not EMOJI.search(text), text
@@ -201,11 +212,11 @@ def test_cuest_actions_are_guarded(file: str) -> None:
 PHONES_TEMPLATE = """
 {% set ns = namespace(ok=[]) %}
 {% for d in notify_devices %}
-  {% for e in device_attr(d, 'config_entries') or [] if d not in ns.ok
-     and config_entry_attr(e, 'domain') == 'mobile_app'
+  {% set e = device_attr(d, 'config_entry_id') or device_attr(d, 'primary_config_entry') %}
+  {% if e and d not in ns.ok and config_entry_attr(e, 'domain') == 'mobile_app'
      and config_entry_attr(e, 'state').value == 'loaded' %}
     {% set ns.ok = ns.ok + [d] %}
-  {% endfor %}
+  {% endif %}
 {% endfor %}
 {{ ns.ok }}
 """

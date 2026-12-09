@@ -194,11 +194,11 @@ variables:
   phones: >-
     {% set ns = namespace(ok=[]) %}
     {% for d in notify_devices %}
-      {% for e in device_attr(d, 'config_entries') or [] if d not in ns.ok
-         and config_entry_attr(e, 'domain') == 'mobile_app'
+      {% set e = device_attr(d, 'config_entry_id') or device_attr(d, 'primary_config_entry') %}
+      {% if e and d not in ns.ok and config_entry_attr(e, 'domain') == 'mobile_app'
          and config_entry_attr(e, 'state').value == 'loaded' %}
         {% set ns.ok = ns.ok + [d] %}
-      {% endfor %}
+      {% endif %}
     {% endfor %}
     {{ ns.ok }}
   quiet_start: !input quiet_start

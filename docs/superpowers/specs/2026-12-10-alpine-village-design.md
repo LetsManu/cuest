@@ -125,8 +125,14 @@ The owner picked approach 1.
   - Shooting stars keep their current timing but show only when the stars do.
 - **Sun.**
   - Visible above −5° elevation.
-  - x comes from azimuth: 60°–300° maps across the visible width, kept inside a margin.
-  - y comes from elevation: 0° sits on the meadow line and 60° near the top.
+  - x comes from how far through today's daylight it is: sunrise at the left margin, sunset at the right margin.
+    - Sunrise is `next_rising` minus 24 h. In the daytime `next_rising` is tomorrow's.
+    - Sunset is `next_setting`.
+    - Without these attributes, the clock fallback is used.
+    - (Azimuth was dropped: in winter it keeps the sun in the middle quarter of the scene.)
+  - y comes from elevation on a fixed scale: 0° sits on the meadow line, and 20° or more sits in the top sky band, clamped there.
+    - At about 6° the disc clears the far ridge, so the low December sun (peak about 19°) crosses open sky most of the day.
+    - In summer it simply stays near the top through midday. (My call; replaces an earlier 0–60° scale that hid the winter sun behind the mountains.)
   - The colour runs from orange near the horizon to pale yellow higher up; the disc is slightly larger near the horizon.
   - Two stepped halo rings sit behind it.
   - Clouds fade it: opacity `1 − cover × 0.85`.
@@ -213,7 +219,10 @@ Snow adds white to roofs, pine tips and the meadow.
   - A few extra pines and a second group of buildings are spread so the right side isn't empty.
   - Exact placement is the builder's call.
 - **Phone-only features stay phone-only.** The wide header shows sky, weather, lit windows and the lamp. It shows no smoke, door or robot, because those options remain phone-only.
-- **Width.** happy-dom has no layout, so the scene width comes from a container width the card already knows, or from a CSS-only approach (a fixed wide viewBox sliced to the container). The builder picks whichever stays pixel-crisp; my call is a fixed 430×57-unit viewBox with `xMidYMax slice`, so narrow desktop cards crop the sides.
+- **Width.** My call:
+  - The wide scene is a fixed 430×57-unit viewBox with `xMinYMax slice`, anchored bottom-left. The chalet group under the title is never cropped; narrower cards lose the right side first.
+  - Under 600 px, where the orbs stack and the card grows taller, the slice zooms in. That is accepted, because the phone variant is what phones use.
+- **Phone width.** The phone viewBox stays 130×70 units with `xMidYMax meet`, as today. The sky bands, mountains, mist, pine row and meadow are drawn from −130 to +260 units, so a card wider than 390 px (a tablet) shows more landscape instead of empty edges. The buildings stay in the 0–130 middle. (My call; today's ground already works this way.)
 
 ### Legibility
 
@@ -279,7 +288,10 @@ After merge:
   - the element budget for phone and wide;
   - the signature changes when the elevation crosses a degree and stays the same within one.
 - **Kept behaviour.** The existing header tests for smoke, door, robot, shooting stars and reduced motion still pass, adjusted to the new markup.
-- **Visual.** Run the standalone render harness (static HTML plus Playwright screenshot) for phone and wide at noon, sunset and night, crossed with sunny, partly cloudy, cloudy, rain, snow and storm. The owner gets one contact sheet before merge.
+- **Visual.** Run a standalone render harness (static HTML plus Playwright screenshot) for phone and wide at noon, sunset and night, crossed with sunny, partly cloudy, cloudy, rain, snow and storm.
+  - The harness is a throwaway page outside the repo: it mounts the built bundle with fake `hass` states, and a Playwright script screenshots it.
+  - Playwright is already on the dev machine and is not added to `frontend/package.json`. (My call.)
+  - The owner gets one contact sheet before merge.
 - **Bridge.** `bridge-tests/test_arcane_docs.py` passes with the new `sun` key.
 
 ## Left to the builder

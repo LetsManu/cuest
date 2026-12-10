@@ -194,3 +194,49 @@ async def test_sensor_unique_id(cuest):
     hass, _, entry = cuest
     reg = er.async_get(hass)
     assert reg.async_get("sensor.cuest_bard").unique_id == f"{entry.entry_id}_bard"
+
+
+async def test_concurrent_calls_latest_wins(cuest, calls):
+    hass, _, _ = cuest
+    other = "media_player.bedroom"
+    hass.states.async_set(PLAYER, "unavailable")
+    hass.states.async_set(other, "unavailable")
+    await asyncio.gather(
+        hass.services.async_call(
+            "cuest", "bard_play", {"player": PLAYER, "media_id": "lib://a"}, blocking=True
+        ),
+        hass.services.async_call(
+            "cuest", "bard_play", {"player": other, "media_id": "lib://b"}, blocking=True
+        ),
+    )
+    await settle(hass)
+    hass.states.async_set(PLAYER, "on")
+    hass.states.async_set(other, "on")
+    await settle(hass)
+    assert len(calls.play) == 1
+    assert sensor(hass).attributes["player"] == calls.play[0]["entity_id"]
+
+
+async def test_transfer_from_beats_media_id(cuest, calls):
+    hass, _, _ = cuest
+    hass.states.async_set(PLAYER, "idle")
+    await bard(hass, media_id="lib://1", media_name="Abend", transfer_from="media_player.a")
+    assert len(calls.transfer) == 1
+    assert calls.play == []
+    assert sensor(hass).attributes["media_id"] == "lib://1"
+    assert sensor(hass).attributes["media_name"] == "Abend"
+
+
+async def test_unexpected_error_fails(cuest, calls, monkeypatch):
+    hass, _, _ = cuest
+    runner = hass.data["cuest"][cuest[2].entry_id]["bard"]
+
+    async def boom(_entity_id):
+        raise RuntimeError("wake exploded")
+
+    monkeypatch.setattr(runner, "_turn_on", boom)
+    hass.states.async_set(PLAYER, "unavailable")
+    await bard(hass, media_id="lib://1")
+    s = sensor(hass)
+    assert s.state == "failed"
+    assert s.attributes["error"] == "play_failed"

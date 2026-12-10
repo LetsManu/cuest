@@ -98,7 +98,9 @@ class BardRunner:
                 translation_key="bard_unknown_player",
                 translation_placeholders={"player": player},
             )
-        await self._async_cancel_task()
+        # No await between cancelling and creating the new task: concurrent calls
+        # must never leave an orphaned run behind.
+        self._cancel_task()
         self._cancel_idle_timer()
         self._set_state(
             "idle",
@@ -113,14 +115,13 @@ class BardRunner:
             f"{DOMAIN} bard {player}",
         )
 
-    async def _async_cancel_task(self) -> None:
+    @callback
+    def _cancel_task(self) -> asyncio.Task[None] | None:
         task, self._task = self._task, None
         if task is not None and not task.done():
             task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
+            return task
+        return None
 
     async def _run(
         self,
@@ -146,7 +147,7 @@ class BardRunner:
                 self._set_state("failed", error="timeout")
                 return
             self._set_state("starting")
-            if media_id:
+            if not transfer_from:
                 service, data = "play_media", {
                     "entity_id": player,
                     "media_id": media_id,
@@ -168,6 +169,9 @@ class BardRunner:
                 return
             self._set_state("playing")
             self._idle_timer = async_call_later(hass, IDLE_AFTER, self._back_to_idle)
+        except Exception:  # noqa: BLE001 - never leave the sensor stuck mid-run
+            _LOGGER.exception("Bard run on %s failed", player)
+            self._set_state("failed", error="play_failed")
         finally:
             if self._task is asyncio.current_task():
                 self._task = None
@@ -222,4 +226,5 @@ class BardRunner:
 
     async def async_stop(self) -> None:
         self._cancel_idle_timer()
-        await self._async_cancel_task()
+        if (task := self._cancel_task()) is not None:
+            await asyncio.wait([task])

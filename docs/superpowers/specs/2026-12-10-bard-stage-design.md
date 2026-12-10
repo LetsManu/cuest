@@ -75,7 +75,7 @@ Visual direction: **A, Tavern stage** (owner's pick over B, compact).
 | `player` | yes | The Music Assistant `media_player` to play on. |
 | `media_id` | yes | What to play (playlist URI or name, as `music_assistant.play_media` takes it). |
 | `media_type` | no, default `playlist` | Passed through. |
-| `wake` | no | Entities to turn on first (for example the Samsung TV's SmartThings entity). Default: the player itself. |
+| `wake` | no | Entities to turn on first (for example the Samsung TV's SmartThings entity). The player itself is always turned on too, after them. |
 | `timeout` | no, default 40 s | How long to wait for the player to become available. |
 
 Steps: if the player is `unavailable` or `off`, call `turn_on` on the `wake`
@@ -88,7 +88,8 @@ player replaces it (the newest tap wins).
 can follow it from normal state updates:
 
 - state: `idle`, `waking`, `waiting`, `starting`, `playing`, `failed`
-- attributes: `player`, `media_id`, `media_name`, `step_started` (timestamp),
+- attributes: `player`, `media_id`, `media_type`, `media_name`, `woke` (true
+  once the run called `turn_on`), `step_started` (timestamp),
   `error` (`timeout`, `play_failed`, or null), and for the fanfare:
   `fanfare_at` (timestamp), `fanfare_title`, `fanfare_xp`.
 

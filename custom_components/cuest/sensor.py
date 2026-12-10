@@ -81,6 +81,7 @@ class CuestBardSensor(SensorEntity):
     _attr_has_entity_name = True
     _attr_should_poll = False
     _attr_translation_key = "bard"
+    _unrecorded_attributes = frozenset({"playlists"})
 
     def __init__(self, runner: BardRunner, entry: ConfigEntry) -> None:
         self._runner = runner

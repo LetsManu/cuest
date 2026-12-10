@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.start import async_at_started
 
-from .bard import BardRunner, async_load_playlists
+from .bard import BardRunner, PlaylistLoader
 from .client import CuestClient
 from .const import CONF_SECRET, CONF_URL, DOMAIN
 from .coordinator import CuestData
@@ -105,9 +105,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data.async_start()
     bard = BardRunner(hass)
     fanfare = Fanfare(hass, entry, bard)
-
-    async def _load_playlists(*_args: object) -> None:
-        await async_load_playlists(hass, bard)
+    playlists = PlaylistLoader(hass, bard)
 
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = {
         "client": client,
@@ -118,9 +116,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "fanfare": fanfare,
     }
     fanfare.async_start()
-    entry.async_on_unload(async_at_started(hass, _load_playlists))
+    entry.async_on_unload(fanfare.async_stop)
+    entry.async_on_unload(playlists.async_stop)
+    entry.async_on_unload(async_at_started(hass, playlists.async_refresh))
     entry.async_on_unload(
-        async_track_time_interval(hass, _load_playlists, PLAYLIST_REFRESH)
+        async_track_time_interval(hass, playlists.async_refresh, PLAYLIST_REFRESH)
     )
     await forwarder.async_start()
     await exporter.async_start()
@@ -137,7 +137,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     domain_data = hass.data.get(DOMAIN, {})
     entry_data = domain_data.pop(entry.entry_id, None)
     if entry_data is not None:
-        entry_data["fanfare"].async_stop()
         await entry_data["bard"].async_stop()
         await entry_data["exporter"].async_stop()
         await entry_data["forwarder"].async_stop()

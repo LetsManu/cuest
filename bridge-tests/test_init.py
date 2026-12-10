@@ -41,3 +41,23 @@ async def test_fanfare_served_without_auth(cuest, hass_client_no_auth) -> None:
     resp = await client.get("/cuest/fanfare.wav")
     assert resp.status == 200
     assert (await resp.read())[:4] == b"RIFF"
+
+
+async def test_failed_setup_leaves_no_fanfare_listener(hass: HomeAssistant) -> None:
+    """A setup step failing after the fanfare started must not leave its bus listener behind."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_URL: "http://cuest.local:8080", CONF_SECRET: "s3cret"},
+    )
+    entry.add_to_hass(hass)
+    before = hass.bus.async_listeners().get("cuest_quest_done", 0)
+    with (
+        patch("custom_components.cuest.CuestClient"),
+        patch(
+            "custom_components.cuest.Forwarder.async_start",
+            AsyncMock(side_effect=RuntimeError("boom")),
+        ),
+    ):
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    assert hass.bus.async_listeners().get("cuest_quest_done", 0) == before

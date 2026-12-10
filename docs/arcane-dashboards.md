@@ -375,11 +375,11 @@ glows.
 
 | Option | Default | Notes |
 |---|---|---|
-| `speakers` | required (or `entity`) | List of speakers: `player` (a Music Assistant `media_player.*`), optional `name`, optional `wake` (an entity id or a list of them to switch on first, for example a TV's SmartThings entity; default the player itself). |
+| `speakers` | required (or `entity`) | List of speakers: `player` (a Music Assistant `media_player.*`), optional `name`, optional `wake` (an entity id or a list of them to switch on first, for example a TV's SmartThings entity; the player itself is always switched on too). |
 | `name` | area name or friendly name | Shown as "Bard · name". Each speaker shows its own `name`, else its friendly name. |
 | `playlists` | `favorites` | `favorites` shows the playlists you marked as favourites in Music Assistant (up to 12, from `sensor.cuest_bard`). Or a list of `name` + `media_id` items. |
 | `status_entity` | `sensor.cuest_bard` | The Cuest bard sensor that reports wake-and-play progress, favourites and the quest fanfare. |
-| `entity` | none | Older config: one `media_player.*`, used as the only speaker (no wake). |
+| `entity` | none | Older config: one `media_player.*`, used as the only speaker. The player is woken itself; no extra wake entities. |
 | `variant` | `full` | Older config, still accepted: `full` or `compact`. Both show the stage. |
 | `sources` | none | Older config: up to 4 items `name`, `service` (`domain.service`), optional `data`. They show as extra scrolls after the playlists (without a wax seal) and call their service when tapped. |
 
@@ -413,6 +413,28 @@ Setup in your house (once):
 The fanfare sound plays over the music only on speakers that are already
 playing; turn it off in the Cuest integration options ("Play a fanfare when a
 quest is done"). The banner shows either way.
+
+Use it from an automation: `cuest.bard_play` wakes the speaker and plays, the
+same way a tap on a scroll does. For music in the morning:
+
+```yaml
+alias: Morning music
+triggers:
+  - trigger: time
+    at: "07:00:00"
+actions:
+  - action: cuest.bard_play
+    data:
+      player: media_player.ds80qr_ma  # replace entity id: Music Assistant player
+      media_id: library://playlist/12  # replace: the playlist's Music Assistant URI
+      media_name: Morgen
+      wake: media_player.wohnzimmer_4  # optional: switch this on first
+```
+
+The action returns at once; `sensor.cuest_bard` shows how far it got.
+`media_type` defaults to `playlist` (also `album`, `artist`, `track`,
+`radio`), `timeout` to 40 seconds, and `transfer_from` moves the music from
+another speaker instead.
 
 ### cuest-spell-tile
 

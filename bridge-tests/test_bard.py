@@ -99,7 +99,7 @@ async def test_sleeping_player_wakes_then_plays(cuest, calls):
     hass, _, _ = cuest
     hass.states.async_set(PLAYER, "unavailable")
     await bard(hass, media_id="lib://1", wake=[TV])
-    assert calls.turn_on == [TV]
+    assert calls.turn_on == [TV, PLAYER]
     assert sensor(hass).state == "waiting"
     assert calls.play == []
     hass.states.async_set(PLAYER, "on")
@@ -108,11 +108,58 @@ async def test_sleeping_player_wakes_then_plays(cuest, calls):
     assert sensor(hass).state == "playing"
 
 
+async def test_wake_entity_then_reachable_but_off_player_plays(cuest, calls):
+    """Music Assistant reports a reachable, unpowered player as off: that is ready, play powers it on."""
+    hass, _, _ = cuest
+    hass.states.async_set(PLAYER, "unavailable")
+    await bard(hass, media_id="lib://1", wake=[TV])
+    assert calls.turn_on == [TV, PLAYER]
+    assert sensor(hass).state == "waiting"
+    hass.states.async_set(PLAYER, "off")
+    await settle(hass)
+    assert calls.play == [
+        {"entity_id": PLAYER, "media_id": "lib://1", "media_type": "playlist"}
+    ]
+    s = sensor(hass)
+    assert s.state == "playing"
+    assert s.attributes["error"] is None
+    assert s.attributes["woke"] is True
+
+
+async def test_wake_list_with_player_has_no_duplicate(cuest, calls):
+    hass, _, _ = cuest
+    hass.states.async_set(PLAYER, "unavailable")
+    await bard(hass, media_id="lib://1", wake=[PLAYER, TV])
+    assert calls.turn_on == [PLAYER, TV]
+
+
 async def test_wake_defaults_to_player(cuest, calls):
     hass, _, _ = cuest
     hass.states.async_set(PLAYER, "off")
+    await bard(hass, media_id="lib://1", timeout=1)
+    assert calls.turn_on == [PLAYER]
+    assert len(calls.play) == 1
+    assert sensor(hass).state == "playing"
+    assert sensor(hass).attributes["woke"] is True
+
+
+async def test_unknown_player_is_not_ready(cuest, calls):
+    hass, _, _ = cuest
+    hass.states.async_set(PLAYER, "unknown")
     await bard(hass, media_id="lib://1")
     assert calls.turn_on == [PLAYER]
+    assert sensor(hass).state == "waiting"
+    assert calls.play == []
+
+
+async def test_awake_run_did_not_wake_and_reports_media_type(cuest, calls):
+    hass, _, _ = cuest
+    hass.states.async_set(PLAYER, "idle")
+    await bard(hass, media_id="lib://a", media_type="album")
+    assert calls.play == [{"entity_id": PLAYER, "media_id": "lib://a", "media_type": "album"}]
+    a = sensor(hass).attributes
+    assert a["woke"] is False
+    assert a["media_type"] == "album"
 
 
 async def test_turn_on_error_ignored(cuest, calls):
@@ -130,7 +177,8 @@ async def test_turn_on_error_ignored(cuest, calls):
 async def test_timeout_fails(cuest, calls):
     hass, _, _ = cuest
     hass.states.async_set(PLAYER, "unavailable")
-    await bard(hass, media_id="lib://1", timeout=1)
+    await bard(hass, media_id="lib://1", wake=[TV], timeout=1)
+    assert calls.turn_on == [TV, PLAYER]
     assert sensor(hass).state == "waiting"
     await asyncio.sleep(1.2)
     await settle(hass)
@@ -312,6 +360,47 @@ async def test_playlists_without_ma(cuest):
     assert sensor(hass).attributes["playlists"] == []
 
 
+async def test_playlists_retry_until_music_assistant_loads(cuest):
+    """After a reboot Music Assistant may load after Cuest: try again each minute, not in 30 minutes."""
+    hass, _, _ = cuest
+    assert sensor(hass).attributes["playlists"] == []
+    ma = MockConfigEntry(domain="music_assistant")
+    ma.add_to_hass(hass)
+    ma.mock_state(hass, ConfigEntryState.LOADED)
+
+    async def get_library(call):
+        return {"items": [{"name": "Abend", "uri": "library://playlist/1"}]}
+
+    hass.services.async_register(
+        "music_assistant", "get_library", get_library,
+        supports_response=SupportsResponse.ONLY,
+    )
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=61))
+    await settle(hass)
+    assert sensor(hass).attributes["playlists"] == [
+        {"name": "Abend", "media_id": "library://playlist/1"}
+    ]
+    ma.mock_state(hass, ConfigEntryState.NOT_LOADED)
+
+
+async def test_playlist_retries_are_bounded(cuest, ma_entry):
+    hass, _, _ = cuest
+    seen = []
+
+    async def get_library(call):
+        seen.append(1)
+        raise RuntimeError("ma starting")
+
+    hass.services.async_register(
+        "music_assistant", "get_library", get_library,
+        supports_response=SupportsResponse.ONLY,
+    )
+    for _ in range(14):
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=61))
+        await settle(hass)
+    assert len(seen) == 10
+
+
 async def test_playlists_call_fails(cuest, ma_entry, caplog):
     hass, _, _ = cuest
 
@@ -377,12 +466,32 @@ async def test_fanfare_on_playing_players(cuest, sounds):
         {
             "entity_id": ["media_player.kitchen"],
             "url": "http://ha.local:8123/cuest/fanfare.wav",
+            "use_pre_announce": False,
         }
     ]
     a = sensor(hass).attributes
     assert a["fanfare_title"] == "Wäsche"
     assert a["fanfare_xp"] == 15
     assert a["fanfare_at"]
+
+
+async def test_fanfare_skips_playing_groups(cuest, sounds):
+    """A playing group's members play too: announce on the members only, so it sounds once."""
+    hass, _, _ = cuest
+    await _url(hass)
+    _ma_players(hass, kitchen="playing", everywhere="playing")
+    hass.states.async_set(
+        "media_player.everywhere",
+        "playing",
+        {"mass_player_type": "group", "group_members": ["media_player.kitchen"]},
+    )
+    hass.states.async_set(
+        "media_player.kitchen",
+        "playing",
+        {"mass_player_type": "player", "group_members": []},
+    )
+    await _done(hass)
+    assert [s["entity_id"] for s in sounds] == [["media_player.kitchen"]]
 
 
 async def test_fanfare_debounce(cuest, sounds):
@@ -448,3 +557,9 @@ def test_fanfare_wav(tmp_path):
 
 def test_fanfare_url_constant():
     assert FANFARE_URL == "/cuest/fanfare.wav"
+
+
+def test_playlists_are_not_recorded():
+    from custom_components.cuest.sensor import CuestBardSensor
+
+    assert "playlists" in CuestBardSensor._unrecorded_attributes

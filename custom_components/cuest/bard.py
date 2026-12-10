@@ -6,6 +6,7 @@ import asyncio
 import logging
 from collections.abc import Callable
 from datetime import datetime
+from functools import partial
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntryState
@@ -20,14 +21,23 @@ from .const import DOMAIN
 _LOGGER = logging.getLogger(__name__)
 
 AWAKE_STATES = frozenset({"idle", "on", "playing", "paused", "buffering"})
+# Music Assistant reports a reachable but unpowered player as "off"; only these mean it cannot be reached.
+NOT_READY_STATES = frozenset({"unavailable", "unknown"})
 STATES = ("idle", "waking", "waiting", "starting", "playing", "failed")
 IDLE_AFTER = 60
 PLAYLIST_LIMIT = 12
+PLAYLIST_RETRY_DELAY = 60
+PLAYLIST_RETRIES = 10
 
 
-async def async_load_playlists(hass: HomeAssistant, runner: BardRunner) -> None:
-    """Load the favourite playlists from Music Assistant; any problem leaves an empty list."""
+async def async_load_playlists(hass: HomeAssistant, runner: BardRunner) -> bool:
+    """Load the favourite playlists from Music Assistant; any problem leaves an empty list.
+
+    Returns False when Music Assistant was not ready (not loaded, or the call did not work),
+    so the caller can try again soon.
+    """
     items: list[dict[str, str]] = []
+    ready = False
     ma = next(
         (
             e
@@ -54,10 +64,50 @@ async def async_load_playlists(hass: HomeAssistant, runner: BardRunner) -> None:
                 {"name": item["name"], "media_id": item["uri"]}
                 for item in (response or {}).get("items", [])
             ]
+            ready = response is not None
         except Exception as err:  # noqa: BLE001 - playlists are optional
             _LOGGER.warning("Could not load Music Assistant playlists: %s", err)
             items = []
     runner.async_set_playlists(items)
+    return ready
+
+
+class PlaylistLoader:
+    """Loads the playlists; while Music Assistant is not ready yet, tries again each minute, a few times."""
+
+    def __init__(self, hass: HomeAssistant, runner: BardRunner) -> None:
+        self._hass = hass
+        self._runner = runner
+        self._retry: CALLBACK_TYPE | None = None
+        self._stopped = False
+
+    async def async_refresh(self, *_args: object, attempt: int = 0) -> None:
+        """Load now; a new refresh replaces any pending retry and starts the count again."""
+        self._cancel_retry()
+        if self._stopped:
+            return
+        ready = await async_load_playlists(self._hass, self._runner)
+        if ready or self._stopped or attempt >= PLAYLIST_RETRIES:
+            return
+        self._cancel_retry()
+        self._retry = async_call_later(
+            self._hass, PLAYLIST_RETRY_DELAY, partial(self._async_retry, attempt + 1)
+        )
+
+    async def _async_retry(self, attempt: int, _now: datetime) -> None:
+        self._retry = None
+        await self.async_refresh(attempt=attempt)
+
+    @callback
+    def _cancel_retry(self) -> None:
+        if self._retry is not None:
+            self._retry()
+            self._retry = None
+
+    @callback
+    def async_stop(self) -> None:
+        self._stopped = True
+        self._cancel_retry()
 
 
 class BardRunner:
@@ -72,7 +122,9 @@ class BardRunner:
         self.attributes: dict[str, Any] = {
             "player": None,
             "media_id": None,
+            "media_type": None,
             "media_name": None,
+            "woke": False,
             "step_started": None,
             "error": None,
             "timeout": None,
@@ -143,12 +195,18 @@ class BardRunner:
             "idle",
             player=player,
             media_id=media_id,
+            media_type=media_type,
             media_name=media_name,
+            woke=False,
             error=None,
             timeout=timeout,
         )
+        # The player itself is always switched on too, after any extra wake entities.
+        wake_list = list(wake or [])
+        if player not in wake_list:
+            wake_list.append(player)
         self._task = self._hass.async_create_background_task(
-            self._run(player, media_id, media_type, wake or [player], timeout, transfer_from),
+            self._run(player, media_id, media_type, wake_list, timeout, transfer_from),
             f"{DOMAIN} bard {player}",
         )
 
@@ -174,11 +232,11 @@ class BardRunner:
             try:
                 async with asyncio.timeout(timeout):
                     if not self._awake(player):
-                        self._set_state("waking")
+                        self._set_state("waking", woke=True)
                         for entity_id in wake:
                             await self._turn_on(entity_id)
                         self._set_state("waiting")
-                        await self._wait_awake(player)
+                        await self._wait_ready(player)
             except TimeoutError:
                 _LOGGER.warning("%s did not wake within %s s", player, timeout)
                 self._set_state("failed", error="timeout")
@@ -214,8 +272,14 @@ class BardRunner:
                 self._task = None
 
     def _awake(self, player: str) -> bool:
+        """Already on: nothing to switch on."""
         state = self._hass.states.get(player)
         return state is not None and state.state in AWAKE_STATES
+
+    def _ready(self, player: str) -> bool:
+        """Reachable, so it can play: "off" counts, since playing powers it on."""
+        state = self._hass.states.get(player)
+        return state is not None and state.state not in NOT_READY_STATES
 
     async def _turn_on(self, entity_id: str) -> None:
         domain = entity_id.split(".", 1)[0]
@@ -226,19 +290,19 @@ class BardRunner:
         except Exception as err:  # noqa: BLE001 - some entities cannot be turned on
             _LOGGER.warning("Could not turn on %s: %s", entity_id, err)
 
-    async def _wait_awake(self, player: str) -> None:
-        woke: asyncio.Future[None] = self._hass.loop.create_future()
+    async def _wait_ready(self, player: str) -> None:
+        ready: asyncio.Future[None] = self._hass.loop.create_future()
 
         @callback
         def changed(_event: Event) -> None:
-            if self._awake(player) and not woke.done():
-                woke.set_result(None)
+            if self._ready(player) and not ready.done():
+                ready.set_result(None)
 
         unsub = async_track_state_change_event(self._hass, [player], changed)
         try:
-            if self._awake(player):
+            if self._ready(player):
                 return
-            await woke
+            await ready
         finally:
             unsub()
 

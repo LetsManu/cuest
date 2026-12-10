@@ -204,6 +204,40 @@
         }
       }
     },
+    "bard_play": {
+      "name": "Bard: play music",
+      "description": "Wake a speaker if needed, wait until Music Assistant can reach it, then play. Returns at once; sensor.cuest_bard shows the progress.",
+      "fields": {
+        "player": {
+          "name": "Speaker",
+          "description": "The Music Assistant player to play on."
+        },
+        "media_id": {
+          "name": "Media",
+          "description": "What to play, like a Music Assistant URI (library://playlist/12) or a name. Needed unless you move music over from another speaker."
+        },
+        "media_type": {
+          "name": "Media type",
+          "description": "playlist, album, artist, track or radio. Default playlist."
+        },
+        "media_name": {
+          "name": "Display name",
+          "description": "The name the bard card shows while it starts the music."
+        },
+        "wake": {
+          "name": "Wake first",
+          "description": "Entities to switch on before playing, like the TV that hosts the speaker. The speaker itself is always switched on too."
+        },
+        "timeout": {
+          "name": "Wait up to",
+          "description": "How many seconds to wait for the speaker to wake, 1 to 300. Default 40."
+        },
+        "transfer_from": {
+          "name": "Move from",
+          "description": "Move the music that plays on this speaker over instead of starting new music."
+        }
+      }
+    },
     "add_quest": {
       "name": "Add quest",
       "description": "Add a quest. Returns its ID and whether it was new.",

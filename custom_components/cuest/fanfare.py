@@ -18,6 +18,8 @@ _LOGGER = logging.getLogger(__name__)
 
 FANFARE_URL = "/cuest/fanfare.wav"
 MIN_GAP = 5.0
+# Music Assistant's player types for group players; their members play (and announce) themselves.
+GROUP_TYPES = frozenset({"group", "sync_group"})
 
 
 class Fanfare:
@@ -66,7 +68,10 @@ class Fanfare:
         )
 
     def _playing_players(self) -> list[str]:
-        """Music Assistant speakers that are already playing; never wakes anything."""
+        """Music Assistant speakers that are already playing; never wakes anything.
+
+        Group players are left out: their members are playing too and get the sound themselves.
+        """
         return [
             entry.entity_id
             for entry in er.async_get(self._hass).entities.values()
@@ -74,6 +79,7 @@ class Fanfare:
             and entry.platform == "music_assistant"
             and (state := self._hass.states.get(entry.entity_id)) is not None
             and state.state == "playing"
+            and state.attributes.get("mass_player_type") not in GROUP_TYPES
         ]
 
     async def _play(self, players: list[str], url: str) -> None:
@@ -81,7 +87,7 @@ class Fanfare:
             await self._hass.services.async_call(
                 "music_assistant",
                 "play_announcement",
-                {"entity_id": players, "url": url},
+                {"entity_id": players, "url": url, "use_pre_announce": False},
                 blocking=True,
             )
         except Exception:  # noqa: BLE001 - a missing sound must never break anything

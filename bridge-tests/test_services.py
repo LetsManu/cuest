@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 import voluptuous as vol
+import yaml
 
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
@@ -332,3 +333,13 @@ def test_new_strings_are_kind() -> None:
             0x1F000 <= ord(c) <= 0x1FAFF or 0x2600 <= ord(c) <= 0x27BF or ord(c) == 0xFE0F
             for c in t
         ), t
+
+
+def test_every_service_has_strings_for_all_fields() -> None:
+    base = Path(__file__).parents[1] / "custom_components" / "cuest"
+    yaml_services = yaml.safe_load((base / "services.yaml").read_text())
+    strings = json.loads((base / "strings.json").read_text())["services"]
+    for name, svc in yaml_services.items():
+        assert name in strings, name
+        assert strings[name]["name"] and strings[name]["description"], name
+        assert set(strings[name]["fields"]) == set(svc["fields"]), name

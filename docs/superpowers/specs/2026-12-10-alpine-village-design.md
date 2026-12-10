@@ -126,6 +126,7 @@ The owner picked approach 1.
 - **Sun.**
   - Visible above −5° elevation.
   - x comes from how far through today's daylight it is: sunrise at the left margin, sunset at the right margin.
+    - Phone exception (final review): the sun and moon arc over the right part of the phone sky (about x 74–126) so they never sit behind the title or the far peak; sunrise and sunset happen low at that arc's ends.
     - Sunrise is `next_rising` minus 24 h. In the daytime `next_rising` is tomorrow's.
     - Sunset is `next_setting`.
     - Without these attributes, the clock fallback is used.
@@ -220,8 +221,8 @@ Snow adds white to roofs, pine tips and the meadow.
   - Exact placement is the builder's call.
 - **Phone-only features stay phone-only.** The wide header shows sky, weather, lit windows and the lamp. It shows no smoke, door or robot, because those options remain phone-only.
 - **Width.** My call:
-  - The wide scene is a fixed 430×57-unit viewBox with `xMinYMax slice`, anchored bottom-left. The chalet group under the title is never cropped; narrower cards lose the right side first.
-  - Under 600 px, where the orbs stack and the card grows taller, the slice zooms in. That is accepted, because the phone variant is what phones use.
+  - The wide scene is a fixed 430×57-unit viewBox with `xMinYMax meet`, anchored bottom-left, plus overdraw: sky from y −60 and landscape, pines and cloud drift out to x ~900. (Changed after the final review: `slice` cut off the sun, moon and clouds on cards wider than ~1300 px.) The chalet group stays at x 0–430 under the title.
+  - On narrow cards, where the orbs stack and the card grows taller, the scene shrinks to the card width and the overdrawn sky fills above it.
 - **Phone width.** The phone viewBox stays 130×70 units with `xMidYMax meet`, as today. The sky bands, mountains, mist, pine row and meadow are drawn from −130 to +260 units, so a card wider than 390 px (a tablet) shows more landscape instead of empty edges. The buildings stay in the 0–130 middle. (My call; today's ground already works this way.)
 
 ### Legibility

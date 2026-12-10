@@ -19,14 +19,14 @@ const dom = (svg: string): Element => {
 describe('phase mapping', () => {
   it('maps LG states to phases', () => {
     expect(phaseOf('detecting')).toBe('weigh');
-    for (const s of ['running', 'rinsing', 'initial', 'steam_softening', 'refreshing']) expect(phaseOf(s)).toBe('wash');
+    for (const s of ['running', 'rinsing', 'steam_softening', 'refreshing']) expect(phaseOf(s)).toBe('wash');
     expect(phaseOf('spinning')).toBe('spin');
     expect(phaseOf('drying')).toBe('dry');
     expect(phaseOf('cool_down')).toBe('cool');
     for (const s of ['pause', 'rinse_hold', 'reserved']) expect(phaseOf(s)).toBe('pause');
     expect(phaseOf('end')).toBe('done');
     expect(phaseOf('error')).toBe('error');
-    for (const s of ['power_off', 'sleep', 'unknown', 'unavailable', '', undefined, 'weird']) expect(phaseOf(s)).toBe('off');
+    for (const s of ['initial', 'power_off', 'sleep', 'unknown', 'unavailable', '', undefined, 'weird']) expect(phaseOf(s)).toBe('off');
   });
 
   it('extra map overrides defaults', () => {

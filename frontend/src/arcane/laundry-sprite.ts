@@ -18,7 +18,8 @@ export const DEFAULT_PHASES: Readonly<Record<string, Phase>> = Object.freeze({
   detecting: 'weigh',
   running: 'wash',
   rinsing: 'wash',
-  initial: 'wash',
+  // "Standby": switched on, not washing yet.
+  initial: 'off',
   steam_softening: 'wash',
   refreshing: 'wash',
   spinning: 'spin',

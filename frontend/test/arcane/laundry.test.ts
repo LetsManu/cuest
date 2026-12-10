@@ -69,7 +69,7 @@ describe('laundry card', () => {
     const el = await mount(TAG, CFG, house('drying', '2026-12-10T10:31:54+00:00', '272'));
     expect(text(el)).toContain('Waschmaschine');
     expect(text(el)).toContain('Fmt drying');
-    expect(meta(el)).toBe('done at 11:31 · 39 min left');
+    expect(meta(el)).toBe('done at 11:31 · 38 min left');
     expect(card(el).classList.contains('active')).toBe(true);
     expect(sprite(el).classList.contains('p-dry')).toBe(true);
     expect(segs(el)).toHaveLength(12);
@@ -95,13 +95,55 @@ describe('laundry card', () => {
     expectClean(el);
   });
 
-  it('pause: paused with time left and the bar', async () => {
-    const el = await mount(TAG, CFG, house('pause', '2026-12-10T11:03:00Z', '272'));
+  it('pause: time left frozen at the pause, with the bar; it does not count down', async () => {
+    // Paused at 09:43 (phase entity changed then); the finish sensor is stale at 10:53.
+    const el = await mount(TAG, CFG, house('pause', '2026-12-10T10:53:00Z', '272', '2026-12-10T09:43:00Z'));
     expect(meta(el)).toBe('paused · 1 h 10 min left');
     expect(card(el).classList.contains('active')).toBe(false);
     expect(sprite(el).classList.contains('p-pause')).toBe(true);
+    const filled = () => segs(el).filter((s) => s.classList.contains('on')).length;
     expect(segs(el)).toHaveLength(12);
+    expect(filled()).toBe(9); // round(12 * (1 - 70 / 272))
+    vi.advanceTimersByTime(5 * 60_000);
+    await done(el);
+    expect(meta(el)).toBe('paused · 1 h 10 min left');
+    expect(filled()).toBe(9);
     expectClean(el);
+  });
+
+  it('pause: a finish sensor that changed after the pause counts from its own change', async () => {
+    const h = house('pause', '2026-12-10T10:53:00Z', '272', '2026-12-10T09:43:00Z');
+    h.states[FIN] = { ...h.states[FIN], last_changed: '2026-12-10T09:48:00Z' };
+    const el = await mount(TAG, CFG, h);
+    expect(meta(el)).toBe('paused · 1 h 5 min left');
+  });
+
+  it('reserved (delayed start): starts later with the finish time, no bar', async () => {
+    const el = await mount(TAG, CFG, house('reserved', '2026-12-10T13:00:00Z', '272'));
+    expect(meta(el)).toBe('starts later · done at 14:00');
+    expect(sprite(el).classList.contains('p-pause')).toBe(true);
+    expect(bar(el)).toBeNull();
+    expectClean(el);
+  });
+
+  it('initial (standby) is a still machine, not washing', async () => {
+    const el = await mount(TAG, CFG, house('initial', '2026-12-10T10:31:54+00:00', '272'));
+    expect(sprite(el).classList.contains('p-off')).toBe(true);
+    expect(card(el).classList.contains('active')).toBe(false);
+    expect(meta(el)).toBeNull();
+  });
+
+  it.each([
+    ['1', 'h', 4],
+    ['3600', 's', 4],
+    ['60', 'min', 4],
+    ['60', undefined, 4],
+    ['0.0416667', 'd', 4],
+  ])('total %s %s is read in its unit', async (total, unit, on) => {
+    const h = house('drying', '2026-12-10T10:31:54+00:00');
+    h.states[TOT] = st(total, unit ? { unit_of_measurement: unit } : {});
+    const el = await mount(TAG, CFG, h); // 38 min left
+    expect(segs(el).filter((s) => s.classList.contains('on'))).toHaveLength(on);
   });
 
   it('error needs a look and has the error border', async () => {
@@ -147,7 +189,7 @@ describe('laundry card', () => {
 
   it('total unknown: time shown, no bar', async () => {
     const el = await mount(TAG, CFG, house('drying', '2026-12-10T10:31:54+00:00', 'unknown'));
-    expect(meta(el)).toBe('done at 11:31 · 39 min left');
+    expect(meta(el)).toBe('done at 11:31 · 38 min left');
     expect(bar(el)).toBeNull();
   });
 
@@ -189,10 +231,10 @@ describe('laundry card', () => {
   it('ticks every minute without a new hass and stops when removed', async () => {
     const before = vi.getTimerCount();
     const el = await mount(TAG, CFG, house('drying', '2026-12-10T10:31:54+00:00', '272'));
-    expect(meta(el)).toBe('done at 11:31 · 39 min left');
+    expect(meta(el)).toBe('done at 11:31 · 38 min left');
     vi.advanceTimersByTime(60_000);
     await done(el);
-    expect(meta(el)).toBe('done at 11:31 · 38 min left');
+    expect(meta(el)).toBe('done at 11:31 · 37 min left');
     el.remove();
     expect(vi.getTimerCount()).toBe(before);
   });
@@ -239,5 +281,6 @@ describe('laundry card', () => {
     expect(own).toContain('.machine');
     expect(own).not.toMatch(/rotate|filter:/);
     expect(own).toContain('prefers-reduced-motion: reduce');
+    expect(own).toMatch(/\.phase\{[^}]*overflow-wrap:anywhere;hyphens:auto/);
   });
 });

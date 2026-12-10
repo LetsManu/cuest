@@ -449,17 +449,19 @@ the device asks for reduced motion; the picture stays.
 |---|---|---|
 | `entity` | required | The machine's status (for LG ThinQ, the "current status" sensor). |
 | `name` | friendly name | Shown above the phase. |
-| `finish` | none | A timestamp sensor with the end of the programme. Shows "done at 11:31 · 38 min left" (or "paused · 1 h 10 min left") while it is in the future. |
-| `total` | none | A sensor with the programme length in minutes. With `finish` it fills the bar: `round(12 × (1 − minutes left / total))` segments, in active phases and paused. |
+| `finish` | none | A timestamp sensor with the end of the programme. Shows "done at 11:31 · 38 min left" while it is in the future. While paused the machine stops updating it, so the card shows the time left when it paused ("paused · 1 h 10 min left") and does not count down. A delayed start (`reserved`) reads "starts later · done at 14:00". |
+| `total` | none | A sensor with the programme length, in its unit (`s`, `min`, `h` or `d`; no unit means minutes). With `finish` it fills the bar: `round(12 × (1 − minutes left / total))` segments, in active phases and paused. |
 | `phases` | LG ThinQ states | A map of state to phase for other machines or extra states. Phases: `weigh`, `wash`, `spin`, `dry`, `cool`, `pause`, `done`, `error`, `off`. |
 
-Without `phases`: `detecting` weighs; `running`, `rinsing`, `initial`,
+Without `phases`: `detecting` weighs; `running`, `rinsing`,
 `steam_softening` and `refreshing` wash; `spinning` spins; `drying` dries;
 `cool_down` cools; `pause`, `rinse_hold` and `reserved` pause; `end` is done;
-`error` is an error; anything else (`power_off`, `sleep`, unknown,
-unavailable) is off. Weighing without a finish time reads "working out the
+`error` is an error; anything else (`initial` or standby, `power_off`, `sleep`,
+unknown, unavailable) is off. Weighing without a finish time reads "working out the
 time", done reads "finished 11:31" (when the machine reached `end`), error
-reads "needs a look", off has no line.
+reads "needs a look", off has no line. The "finished" time is when the status
+entity last changed, so after a Home Assistant restart it shows the time of the
+restart.
 
 ```yaml
 type: custom:cuest-laundry-card

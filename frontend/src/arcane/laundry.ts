@@ -69,6 +69,25 @@ function hhmm(t: number, h: HomeAssistant): string {
   }
 }
 
+/** Whole minutes from `from` to `at`, counted on the clock's minutes so "left" agrees with the shown time; at least 1. */
+const minutesBetween = (from: number, at: number): number => Math.max(1, Math.floor(at / MINUTE) - Math.floor(from / MINUTE));
+
+/** Minutes per unit of a duration sensor; no unit (or an unknown one) is minutes. */
+const UNIT_MINUTES: Record<string, number> = { s: 1 / 60, min: 1, h: 60, d: 1440 };
+
+/** A duration sensor's value in minutes, else null. */
+function minutesOf(s: HassState | undefined): number | null {
+  const n = num(s?.state);
+  const unit = s?.attributes.unit_of_measurement;
+  return n === null ? null : n * (typeof unit === 'string' && Object.prototype.hasOwnProperty.call(UNIT_MINUTES, unit) ? UNIT_MINUTES[unit] : 1);
+}
+
+/** A finite time from a timestamp string, else null. */
+const timeOf = (x: string | undefined): number | null => {
+  const t = Date.parse(x ?? '');
+  return Number.isFinite(t) ? t : null;
+};
+
 /** Separator between the clauses of the laundry copy ("done at 11:31 · 38 min left"). */
 const SEP = ' · ';
 
@@ -101,7 +120,7 @@ export class CuestLaundryCard extends ArcaneCard<LaundryConfig> {
       .machine{flex:none;width:102px;height:102px;overflow:visible}
       .txt{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
       .name{font-weight:700;font-size:15px;overflow-wrap:anywhere}
-      .phase{font:700 20px/1.1 ${u(FONT_PIXEL)}}
+      .phase{font:700 20px/1.1 ${u(FONT_PIXEL)};overflow-wrap:anywhere;hyphens:auto}
       .meta{font-size:13px;color:${u(A.muted)}}
       .nw{white-space:nowrap}
       .well .name,.well .meta{color:${u(A.wellDoneText)}}
@@ -135,7 +154,7 @@ export class CuestLaundryCard extends ArcaneCard<LaundryConfig> {
   protected signature(h: HomeAssistant): string {
     const c = this.config;
     const s = h.states[c.entity];
-    const other = (id?: string) => (id ? (h.states[id]?.state ?? null) : null);
+    const other = (id?: string) => (id ? [h.states[id]?.state ?? null, h.states[id]?.last_changed ?? null, h.states[id]?.attributes.unit_of_measurement ?? null] : null);
     return JSON.stringify([s?.state ?? null, s?.last_changed ?? null, s?.attributes.friendly_name ?? null, other(c.finish), other(c.total), h.locale?.language ?? null, Math.floor(Date.now() / MINUTE)]);
   }
 
@@ -155,12 +174,13 @@ export class CuestLaundryCard extends ArcaneCard<LaundryConfig> {
     this._tick = undefined;
   }
 
-  /** The finish time and whole minutes left (rounded up) when it is a valid timestamp that has not passed, else null. */
-  private finish(h: HomeAssistant): { at: number; left: number } | null {
-    const id = this.config.finish;
-    const at = id ? Date.parse(h.states[id]?.state ?? '') : NaN;
-    const now = Date.now();
-    return Number.isFinite(at) && at >= now ? { at, left: Math.ceil((at - now) / MINUTE) } : null;
+  /**
+   * While paused the machine stops updating its finish time, so time left is frozen at the pause: counted from the
+   * later of the phase's and the finish sensor's last change, not from now.
+   */
+  private pausedAt(s: HassState, fin: HassState | undefined): number {
+    const t = [timeOf(s.last_changed), timeOf(fin?.last_changed)].filter((x): x is number => x !== null);
+    return t.length ? Math.max(...t) : Date.now();
   }
 
   private model(h: HomeAssistant, s: HassState): Model {
@@ -169,21 +189,34 @@ export class CuestLaundryCard extends ArcaneCard<LaundryConfig> {
     const friendly = s.attributes.friendly_name;
     const name = c.name ?? (typeof friendly === 'string' && friendly ? friendly : c.entity.slice(c.entity.indexOf('.') + 1));
     const label = h.formatEntityState?.(s) ?? s.state;
-    const finish = this.finish(h);
+    const fin = c.finish ? h.states[c.finish] : undefined;
+    const at = timeOf(fin?.state);
+    const now = Date.now();
+    const ahead = at !== null && at >= now ? at : null;
     let meta: string | null = null;
+    let left: number | null = null;
     if (phase === 'done') {
-      const t = Date.parse(s.last_changed);
-      if (Number.isFinite(t)) meta = fill(C.laundryFinished, { time: hhmm(t, h) });
+      const t = timeOf(s.last_changed);
+      if (t !== null) meta = fill(C.laundryFinished, { time: hhmm(t, h) });
     } else if (phase === 'error') meta = C.laundryError;
     else if (phase === 'pause') {
-      if (finish) meta = fill(C.laundryPaused, { left: leftText(finish.left) });
+      if (s.state === 'reserved') {
+        if (ahead !== null) meta = fill(C.laundryReserved, { time: hhmm(ahead, h) });
+      } else {
+        const since = this.pausedAt(s, fin);
+        if (at !== null && at >= since) {
+          left = minutesBetween(since, at);
+          meta = fill(C.laundryPaused, { left: leftText(left) });
+        }
+      }
     } else if (ACTIVE.has(phase)) {
-      if (finish) meta = fill(C.laundryDoneAt, { time: hhmm(finish.at, h), left: leftText(finish.left) });
-      else if (phase === 'weigh') meta = C.laundryWorking;
+      if (ahead !== null) {
+        left = minutesBetween(now, ahead);
+        meta = fill(C.laundryDoneAt, { time: hhmm(ahead, h), left: leftText(left) });
+      } else if (phase === 'weigh') meta = C.laundryWorking;
     }
-    const timed = ACTIVE.has(phase) || phase === 'pause';
-    const total = c.total ? num(h.states[c.total]?.state) : null;
-    return { phase, name, label, meta, segments: timed ? progressSegments(finish?.left ?? null, total) : null };
+    const total = c.total ? minutesOf(h.states[c.total]) : null;
+    return { phase, name, label, meta, segments: progressSegments(left, total) };
   }
 
   private sprite(phase: Phase): string {

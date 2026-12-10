@@ -124,6 +124,7 @@ export const ARCANE_COPY = {
   laundryWorking: 'working out the time',
   laundryFinished: 'finished {time}',
   laundryPaused: 'paused · {left} left',
+  laundryReserved: 'starts later · done at {time}',
   laundryError: 'needs a look',
   laundryMin: '{n} min',
   laundryHours: '{h} h',

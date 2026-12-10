@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest';
+import { fakeHass, st } from './fake-hass';
+import { clamp01, lightLevel, mix, moonXY, skyColors, starOpacity, sunInfo, sunXY } from '../../src/arcane/sky';
+
+const box = { x0: 10, x1: 120, horizon: 58, top: 6 };
+const at = (h: number, m = 0) => new Date(2026, 11, 10, h, m).getTime();
+
+describe('skyColors', () => {
+  it('hits the stops and clamps outside them', () => {
+    expect(skyColors(-30, 0)).toEqual({ top: '#0b0f24', bottom: '#1e2550' });
+    expect(skyColors(0, 0)).toEqual({ top: '#33397a', bottom: '#f08a5d' });
+    expect(skyColors(40, 0)).toEqual({ top: '#4a8ad6', bottom: '#bfe0f7' });
+  });
+  it('greys the sky with cover', () => {
+    expect(skyColors(14, 1).top).toBe(mix('#4a8ad6', mix('#242838', '#8d96a6', 1), 1));
+  });
+});
+
+describe('light and stars', () => {
+  it('light level', () => {
+    expect(lightLevel(-6)).toBe(0);
+    expect(lightLevel(8)).toBe(1);
+    expect(lightLevel(1)).toBe(0.5);
+    expect(clamp01(2)).toBe(1);
+  });
+  it('star opacity', () => {
+    expect(starOpacity(-20, 0)).toBe(1);
+    expect(starOpacity(-20, 0.7)).toBe(0);
+    expect(starOpacity(5, 0)).toBe(0);
+  });
+});
+
+describe('sunInfo', () => {
+  it('reads elevation and day progress from the entity', () => {
+    const h = fakeHass({
+      states: {
+        'sun.sun': st('above_horizon', {
+          elevation: 12,
+          next_rising: new Date(2026, 11, 11, 7, 40).toISOString(),
+          next_setting: new Date(2026, 11, 10, 16, 10).toISOString(),
+        }),
+      },
+    });
+    const s = sunInfo(h, 'sun.sun', at(11, 55));
+    expect(s.elevation).toBe(12);
+    expect(Math.abs(s.dayProgress - 0.5)).toBeLessThan(0.01);
+  });
+  it('falls back to the clock when the entity is unusable', () => {
+    const h = fakeHass({ states: { 'sun.sun': st('unavailable') } });
+    expect(Math.abs(sunInfo(h, 'sun.sun', at(13)).elevation - 35)).toBeLessThan(0.01);
+    const n = sunInfo(h, 'sun.sun', at(1));
+    expect(n.elevation).toBeLessThan(0);
+    expect(n.nightProgress).toBeGreaterThan(0);
+    expect(n.nightProgress).toBeLessThan(1);
+    expect(sunInfo(h, undefined, at(1))).toEqual(n);
+    expect(sunInfo(fakeHass(), 'sun.sun', at(1))).toEqual(n);
+  });
+  it('keeps the elevation when rising or setting is missing or garbage', () => {
+    for (const attrs of [{ elevation: 9 }, { elevation: 9, next_rising: 'garbage', next_setting: 'garbage' }]) {
+      const s = sunInfo(fakeHass({ states: { 'sun.sun': st('above_horizon', attrs) } }), 'sun.sun', at(10));
+      expect(s.elevation).toBe(9);
+      expect(s.dayProgress).toBeGreaterThanOrEqual(0);
+      expect(s.dayProgress).toBeLessThanOrEqual(1);
+    }
+  });
+});
+
+describe('sunXY and moonXY', () => {
+  it('places the sun inside the box', () => {
+    expect(sunXY({ elevation: 20, dayProgress: 0.5, nightProgress: 0 }, box)).toEqual({ x: 65, y: 6 });
+    expect(sunXY({ elevation: 0, dayProgress: 0.5, nightProgress: 0 }, box)?.y).toBe(58);
+    expect(sunXY({ elevation: 40, dayProgress: 0.5, nightProgress: 0 }, box)?.y).toBe(6);
+    expect(sunXY({ elevation: -6, dayProgress: 0.5, nightProgress: 0 }, box)).toBeNull();
+  });
+  it('places the moon only at night', () => {
+    expect(moonXY({ elevation: -2, dayProgress: 0, nightProgress: 0.5 }, box)).toBeNull();
+    const m = moonXY({ elevation: -20, dayProgress: 0, nightProgress: 0.5 }, box)!;
+    expect(m.x).toBeGreaterThanOrEqual(64);
+    expect(m.x).toBeLessThanOrEqual(66);
+    expect(m.y).toBeLessThan(box.horizon);
+  });
+});

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fakeHass, st } from './fake-hass';
-import { doorMode, smokeOn, vacuumMode, weatherKind } from '../../src/arcane/village';
+import { doorMode, skyWeather, smokeOn, vacuumMode, weatherKind } from '../../src/arcane/village';
 
 const one = (id: string, state: string, attrs: Record<string, unknown> = {}) => fakeHass({ states: { [id]: st(state, attrs) } });
 
@@ -68,5 +68,31 @@ describe('older browsers', () => {
     } finally {
       o.hasOwn = saved;
     }
+  });
+});
+
+describe('skyWeather', () => {
+  const sky = (s: string) => skyWeather(one('weather.home', s), 'weather.home');
+  const clear = { cover: 0, clouds: 0, speed: 1, mist: 1, snow: false };
+  it('maps each weather state to its sky', () => {
+    const rows: [string[], object][] = [
+      [['sunny', 'clear-night'], clear],
+      [['partlycloudy'], { cover: 0.1, clouds: 3, speed: 1, mist: 1, snow: false }],
+      [['windy', 'windy-variant'], { cover: 0.15, clouds: 3, speed: 2, mist: 1, snow: false }],
+      [['cloudy', 'exceptional'], { cover: 0.55, clouds: 6, speed: 1, mist: 1, snow: false }],
+      [['fog'], { cover: 0.5, clouds: 2, speed: 1, mist: 2, snow: false }],
+      [['rainy', 'hail'], { cover: 0.65, clouds: 6, speed: 1, mist: 1, snow: false }],
+      [['pouring'], { cover: 0.75, clouds: 7, speed: 1, mist: 1, snow: false }],
+      [['snowy'], { cover: 0.45, clouds: 5, speed: 1, mist: 1, snow: true }],
+      [['snowy-rainy'], { cover: 0.55, clouds: 6, speed: 1, mist: 1, snow: true }],
+      [['lightning', 'lightning-rainy'], { cover: 0.8, clouds: 7, speed: 2, mist: 1, snow: false }],
+    ];
+    for (const [states, want] of rows) for (const s of states) expect(sky(s)).toEqual(want);
+  });
+  it('is clear for unknown states, prototype keys and missing entities', () => {
+    expect(sky('unavailable')).toEqual(clear);
+    expect(sky('toString')).toEqual(clear);
+    expect(skyWeather(fakeHass(), undefined)).toEqual(clear);
+    expect(skyWeather(fakeHass(), 'weather.nope')).toEqual(clear);
   });
 });

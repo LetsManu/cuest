@@ -34,3 +34,10 @@ async def test_setup_and_unload_entry(hass: HomeAssistant) -> None:
         client.stop.assert_awaited_once()
         assert entry.state is ConfigEntryState.NOT_LOADED
         assert DOMAIN not in hass.data
+
+
+async def test_fanfare_served_without_auth(cuest, hass_client_no_auth) -> None:
+    client = await hass_client_no_auth()
+    resp = await client.get("/cuest/fanfare.wav")
+    assert resp.status == 200
+    assert (await resp.read())[:4] == b"RIFF"

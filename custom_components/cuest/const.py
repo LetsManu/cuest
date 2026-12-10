@@ -16,6 +16,7 @@ TREAT_DOMAINS = frozenset({"scene", "script", "switch", "input_boolean"})
 CONF_TREATS = "treats"
 CONF_CELEBRATION_LIGHTS = "celebration_lights"
 CONF_SPRINT_SCENE = "sprint_scene"
+CONF_FANFARE = "fanfare"
 
 CONF_URL = "url"
 CONF_SECRET = "secret"

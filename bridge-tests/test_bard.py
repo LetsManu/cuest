@@ -1,15 +1,29 @@
 """cuest.bard_play and sensor.cuest_bard."""
 
 import asyncio
+import subprocess
+import sys
+import wave
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import SupportsResponse
 from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers.network import NoURLAvailableError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from pytest_homeassistant_custom_component.common import async_fire_time_changed
+from homeassistant.core_config import async_process_ha_core_config
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
+
+from custom_components.cuest.bard import async_load_playlists
+from custom_components.cuest.fanfare import FANFARE_URL
 
 PLAYER = "media_player.kitchen"
 TV = "media_player.tv_st"
@@ -240,3 +254,197 @@ async def test_unexpected_error_fails(cuest, calls, monkeypatch):
     s = sensor(hass)
     assert s.state == "failed"
     assert s.attributes["error"] == "play_failed"
+
+
+# ---- playlists ----
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _runner(cuest):
+    hass, _, entry = cuest
+    return hass.data["cuest"][entry.entry_id]["bard"]
+
+
+@pytest.fixture
+def ma_entry(cuest):
+    """A loaded Music Assistant entry; set back to not loaded so teardown never unloads it."""
+    hass, _, _ = cuest
+    ma = MockConfigEntry(domain="music_assistant")
+    ma.add_to_hass(hass)
+    ma.mock_state(hass, ConfigEntryState.LOADED)
+    yield ma
+    ma.mock_state(hass, ConfigEntryState.NOT_LOADED)
+
+
+async def test_playlists_loaded(cuest, ma_entry):
+    hass, _, _ = cuest
+    ma = ma_entry
+    seen = []
+
+    async def get_library(call):
+        seen.append(dict(call.data))
+        return {"items": [{"name": "Abend", "uri": "library://playlist/1", "x": 1}]}
+
+    hass.services.async_register(
+        "music_assistant", "get_library", get_library,
+        supports_response=SupportsResponse.ONLY,
+    )
+    await async_load_playlists(hass, _runner(cuest))
+    assert sensor(hass).attributes["playlists"] == [
+        {"name": "Abend", "media_id": "library://playlist/1"}
+    ]
+    assert seen == [
+        {
+            "config_entry_id": ma.entry_id,
+            "media_type": "playlist",
+            "favorite": True,
+            "limit": 12,
+        }
+    ]
+
+
+async def test_playlists_without_ma(cuest):
+    hass, _, _ = cuest
+    runner = _runner(cuest)
+    runner.async_set_playlists([{"name": "old", "media_id": "x"}])
+    await async_load_playlists(hass, runner)
+    assert sensor(hass).attributes["playlists"] == []
+
+
+async def test_playlists_call_fails(cuest, ma_entry, caplog):
+    hass, _, _ = cuest
+
+    async def get_library(call):
+        raise RuntimeError("ma down")
+
+    hass.services.async_register(
+        "music_assistant", "get_library", get_library,
+        supports_response=SupportsResponse.ONLY,
+    )
+    runner = _runner(cuest)
+    runner.async_set_playlists([{"name": "old", "media_id": "x"}])
+    await async_load_playlists(hass, runner)
+    assert sensor(hass).attributes["playlists"] == []
+    assert "playlists" in caplog.text
+
+
+# ---- fanfare ----
+
+
+@pytest.fixture
+def sounds(cuest):
+    hass, _, _ = cuest
+    seen = []
+
+    async def announce(call):
+        seen.append(dict(call.data))
+
+    hass.services.async_register("music_assistant", "play_announcement", announce)
+    return seen
+
+
+def _ma_players(hass, **states):
+    reg = er.async_get(hass)
+    for name, state in states.items():
+        reg.async_get_or_create(
+            "media_player", "music_assistant", f"uid-{name}", suggested_object_id=name
+        )
+        hass.states.async_set(f"media_player.{name}", state)
+
+
+async def _url(hass):
+    await async_process_ha_core_config(hass, {"internal_url": "http://ha.local:8123"})
+
+
+async def _done(hass, title="Wäsche", xp=15):
+    hass.bus.async_fire(
+        "cuest_quest_done",
+        {
+            "quest_id": "q1", "title": title, "player_id": "p1",
+            "player_name": "Ada", "xp": xp, "gold": 2, "dedupe_key": "k",
+        },
+    )
+    await settle(hass)
+
+
+async def test_fanfare_on_playing_players(cuest, sounds):
+    hass, _, _ = cuest
+    await _url(hass)
+    _ma_players(hass, kitchen="playing", bedroom="paused")
+    await _done(hass)
+    assert sounds == [
+        {
+            "entity_id": ["media_player.kitchen"],
+            "url": "http://ha.local:8123/cuest/fanfare.wav",
+        }
+    ]
+    a = sensor(hass).attributes
+    assert a["fanfare_title"] == "Wäsche"
+    assert a["fanfare_xp"] == 15
+    assert a["fanfare_at"]
+
+
+async def test_fanfare_debounce(cuest, sounds):
+    hass, _, _ = cuest
+    await _url(hass)
+    _ma_players(hass, kitchen="playing")
+    await _done(hass, "Eins")
+    await _done(hass, "Zwei", xp=7)
+    assert len(sounds) == 1
+    assert sensor(hass).attributes["fanfare_title"] == "Zwei"
+    assert sensor(hass).attributes["fanfare_xp"] == 7
+
+
+async def test_fanfare_nothing_playing(cuest, sounds):
+    hass, _, _ = cuest
+    await _url(hass)
+    _ma_players(hass, kitchen="idle", bedroom="off")
+    await _done(hass)
+    assert sounds == []
+    assert sensor(hass).attributes["fanfare_title"] == "Wäsche"
+
+
+async def test_fanfare_no_url(cuest, sounds, caplog, monkeypatch):
+    hass, _, _ = cuest
+
+    def no_url(*_args, **_kwargs):
+        raise NoURLAvailableError
+
+    monkeypatch.setattr("custom_components.cuest.fanfare.get_url", no_url)
+    _ma_players(hass, kitchen="playing")
+    await _done(hass, "Eins")
+    await _done(hass, "Zwei")
+    assert sounds == []
+    assert sensor(hass).attributes["fanfare_title"] == "Zwei"
+    assert caplog.text.count("fanfare") >= 1
+    assert sum("No URL" in r.message for r in caplog.records) == 1
+
+
+async def test_fanfare_option_off(cuest, sounds):
+    hass, _, entry = cuest
+    await _url(hass)
+    _ma_players(hass, kitchen="playing")
+    hass.config_entries.async_update_entry(entry, options={"fanfare": False})
+    await _done(hass)
+    assert sounds == []
+    assert sensor(hass).attributes["fanfare_title"] == "Wäsche"
+
+
+def test_fanfare_wav(tmp_path):
+    path = ROOT / "custom_components/cuest/frontend/fanfare.wav"
+    assert path.stat().st_size < 100_000
+    with wave.open(str(path)) as w:
+        assert w.getnchannels() == 1
+        assert w.getframerate() == 22050
+        assert w.getsampwidth() == 2
+        assert 2 <= w.getnframes() / w.getframerate() <= 3
+    out = tmp_path / "again.wav"
+    subprocess.run(
+        [sys.executable, str(ROOT / "tools/make_fanfare.py"), str(out)], check=True
+    )
+    assert out.read_bytes() == path.read_bytes()
+
+
+def test_fanfare_url_constant():
+    assert FANFARE_URL == "/cuest/fanfare.wav"

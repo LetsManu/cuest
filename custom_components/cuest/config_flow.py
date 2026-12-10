@@ -36,6 +36,7 @@ from .client import (
 from .const import (
     CONF_CELEBRATION_LIGHTS,
     CONF_SECRET,
+    CONF_FANFARE,
     CONF_SPRINT_SCENE,
     CONF_TREATS,
     CONF_URL,
@@ -466,7 +467,9 @@ class CuestOptionsFlow(OptionsFlow):
         options = self.config_entry.options
         lights = list(options.get(CONF_CELEBRATION_LIGHTS, []))
         scene = options.get(CONF_SPRINT_SCENE)
+        fanfare = options.get(CONF_FANFARE, True)
         if user_input is not None:
+            fanfare = bool(user_input.get(CONF_FANFARE, False))
             lights = list(user_input.get(CONF_LIGHTS, []))
             scene = user_input.get(CONF_SCENE) or None
             if len(lights) > MAX_CELEBRATION_LIGHTS:
@@ -488,6 +491,7 @@ class CuestOptionsFlow(OptionsFlow):
                         **options,
                         CONF_CELEBRATION_LIGHTS: lights,
                         CONF_SPRINT_SCENE: scene,
+                        CONF_FANFARE: fanfare,
                     }
                 )
         scene_key = (
@@ -501,6 +505,7 @@ class CuestOptionsFlow(OptionsFlow):
                         EntitySelectorConfig(domain="light", multiple=True)
                     ),
                     scene_key: EntitySelector(EntitySelectorConfig(domain="scene")),
+                    vol.Required(CONF_FANFARE, default=fanfare): bool,
                 }
             ),
             errors=errors,

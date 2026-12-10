@@ -8,6 +8,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
@@ -21,6 +22,42 @@ _LOGGER = logging.getLogger(__name__)
 AWAKE_STATES = frozenset({"idle", "on", "playing", "paused", "buffering"})
 STATES = ("idle", "waking", "waiting", "starting", "playing", "failed")
 IDLE_AFTER = 60
+PLAYLIST_LIMIT = 12
+
+
+async def async_load_playlists(hass: HomeAssistant, runner: BardRunner) -> None:
+    """Load the favourite playlists from Music Assistant; any problem leaves an empty list."""
+    items: list[dict[str, str]] = []
+    ma = next(
+        (
+            e
+            for e in hass.config_entries.async_entries("music_assistant")
+            if e.state is ConfigEntryState.LOADED
+        ),
+        None,
+    )
+    if ma is not None:
+        try:
+            response = await hass.services.async_call(
+                "music_assistant",
+                "get_library",
+                {
+                    "config_entry_id": ma.entry_id,
+                    "media_type": "playlist",
+                    "favorite": True,
+                    "limit": PLAYLIST_LIMIT,
+                },
+                blocking=True,
+                return_response=True,
+            )
+            items = [
+                {"name": item["name"], "media_id": item["uri"]}
+                for item in (response or {}).get("items", [])
+            ]
+        except Exception as err:  # noqa: BLE001 - playlists are optional
+            _LOGGER.warning("Could not load Music Assistant playlists: %s", err)
+            items = []
+    runner.async_set_playlists(items)
 
 
 class BardRunner:

@@ -356,26 +356,86 @@ path: /home-control
 
 ### cuest-bard-card
 
-A media player card with title, progress, transport buttons, volume and up to
-4 source buttons. The progress is recomputed only when the player reports a new
-state. Source buttons call a service when tapped.
+A pixel bard on a tavern stage who plays your Music Assistant playlists. He
+dozes by a candle when it is quiet, strums while music plays, and the cover of
+the current song hangs on the wall as a gold-framed painting. Below the stage:
+title, artist and playlist, a 12-segment song bar, previous / play-pause /
+next, ten volume segments and a shelf of playlist scrolls that scrolls
+sideways.
+
+Tap a scroll to play it on the selected speaker. A sleeping speaker is woken
+first (the Cuest action `cuest.bard_play`), and the card shows each step:
+switched on, waiting for Music Assistant, starting the playlist (only the last
+step when the speaker is already awake). When a speaker does not wake in time
+the card turns coral and says so, with **Try again** and **Play on** the next
+speaker. Tap the speaker chip to pick another speaker;
+picking one while music plays moves the music there. The choice is remembered
+per browser. Tap the title to open the player's more-info dialog. When a quest
+is done, a "Quest done · title · +XP" banner shows for 8 seconds and the card
+glows.
 
 | Option | Default | Notes |
 |---|---|---|
-| `entity` | required | `media_player.*`. |
-| `variant` | `full` | `full` or `compact`. |
-| `name` | area name or friendly name | Shown as "Bard · name". |
-| `sources` | none | Up to 4 items: `name`, `service` (`domain.service`), optional `data` (sent as the service data). |
+| `speakers` | required (or `entity`) | List of speakers: `player` (a Music Assistant `media_player.*`), optional `name`, optional `wake` (an entity id or a list of them to switch on first, for example a TV's SmartThings entity; the player itself is always switched on too). |
+| `name` | area name or friendly name | Shown as "Bard · name". Each speaker shows its own `name`, else its friendly name. |
+| `playlists` | `favorites` | `favorites` shows the playlists you marked as favourites in Music Assistant (up to 12, from `sensor.cuest_bard`). Or a list of `name` + `media_id` items. |
+| `status_entity` | `sensor.cuest_bard` | The Cuest bard sensor that reports wake-and-play progress, favourites and the quest fanfare. |
+| `entity` | none | Older config: one `media_player.*`, used as the only speaker. The player is woken itself; no extra wake entities. |
+| `variant` | `full` | Older config, still accepted: `full` or `compact`. Both show the stage. |
+| `sources` | none | Older config: up to 4 items `name`, `service` (`domain.service`), optional `data`. They show as extra scrolls after the playlists (without a wax seal) and call their service when tapped. |
 
 ```yaml
 type: custom:cuest-bard-card
-entity: media_player.wohnzimmer_3  # replace entity id
-sources:
-  - name: Radio
-    service: script.turn_on  # replace entity id
-    data:
-      entity_id: script.radio  # replace entity id
+name: Wohnzimmer
+speakers:
+  - player: media_player.ds80qr_ma  # replace entity id: Music Assistant player for the soundbar
+    name: Soundbar
+  - player: media_player.wohnzimmer_3  # replace entity id
+    name: Samsung TV
+    wake: media_player.wohnzimmer_4  # replace entity id: SmartThings can switch the TV on
+  - player: media_player.lg_webos_tv_qned82a6b  # replace entity id
+    name: LG TV
+playlists: favorites  # or a list of {name, media_id}
 ```
+
+Setup in your house (once):
+
+1. Music Assistant → Settings → Providers: enable **Chromecast**, so a
+   Chromecast soundbar shows up as a Music Assistant player. Casting wakes it.
+2. Router: give the soundbar a fixed IP address, so Music Assistant finds it
+   again after it slept.
+3. Soundbar and TVs: switch on network standby ("Always Ready", "Turn on with
+   mobile"), so they can be woken over the network.
+4. Mark the playlists you want on the shelf as favourites in Music Assistant.
+   With none, the shelf says so.
+5. Optional: the LG webOS TV integration lets the LG TV be woken; put its
+   entity in `wake`.
+
+The fanfare sound plays over the music only on speakers that are already
+playing; turn it off in the Cuest integration options ("Play a fanfare when a
+quest is done"). The banner shows either way.
+
+Use it from an automation: `cuest.bard_play` wakes the speaker and plays, the
+same way a tap on a scroll does. For music in the morning:
+
+```yaml
+alias: Morning music
+triggers:
+  - trigger: time
+    at: "07:00:00"
+actions:
+  - action: cuest.bard_play
+    data:
+      player: media_player.ds80qr_ma  # replace entity id: Music Assistant player
+      media_id: library://playlist/12  # replace: the playlist's Music Assistant URI
+      media_name: Morgen
+      wake: media_player.wohnzimmer_4  # optional: switch this on first
+```
+
+The action returns at once; `sensor.cuest_bard` shows how far it got.
+`media_type` defaults to `playlist` (also `album`, `artist`, `track`,
+`radio`), `timeout` to 40 seconds, and `transfer_from` moves the music from
+another speaker instead.
 
 ### cuest-spell-tile
 
@@ -545,8 +605,9 @@ views:
           - Büro
         path: /home-control
       - type: custom:cuest-bard-card
-        variant: compact
-        entity: media_player.wohnzimmer_3  # replace entity id
+        speakers:
+          - player: media_player.ds80qr_ma  # replace entity id
+            name: Soundbar
 ```
 
 ### Quest board
@@ -624,7 +685,13 @@ views:
             icon: shield
             tone: green
       - type: custom:cuest-bard-card
-        entity: media_player.wohnzimmer_3  # replace entity id
+        name: Wohnzimmer
+        speakers:
+          - player: media_player.ds80qr_ma  # replace entity id
+            name: Soundbar
+          - player: media_player.wohnzimmer_3  # replace entity id
+            name: Samsung TV
+            wake: media_player.wohnzimmer_4  # replace entity id
         sources:
           - name: Radio
             service: script.turn_on  # replace entity id
@@ -808,8 +875,9 @@ views:
             title: Quest board
             more_path: /system-faults
           - type: custom:cuest-bard-card
-            variant: compact
-            entity: media_player.wohnzimmer_3  # replace entity id
+            speakers:
+              - player: media_player.ds80qr_ma  # replace entity id
+                name: Soundbar
 ```
 
 ### Swap from the built-in cards

@@ -537,6 +537,7 @@ async def test_options_celebrations_saves_lights_and_scene(
         "keep": 1,
         "celebration_lights": ["light.hall", "light.desk"],
         "sprint_scene": "scene.focus",
+        "fanfare": True,
     }
     assert (
         "PATCH",
@@ -606,3 +607,19 @@ async def test_options_celebrations_too_many_lights(
         result["flow_id"], {"lights": lights[:20]}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_options_celebrations_fanfare_toggle(
+    hass: HomeAssistant, entry_and_client
+) -> None:
+    entry, client = entry_and_client
+    client.api.side_effect = None
+    client.api.return_value = (200, {})
+    result = await _menu(hass, entry, "celebrations")
+    key = next(k for k in result["data_schema"].schema if k == "fanfare")
+    assert key.default() is True
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"lights": ["light.hall"], "fanfare": False}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options["fanfare"] is False

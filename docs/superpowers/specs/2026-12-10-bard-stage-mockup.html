@@ -1,0 +1,203 @@
+<title>Bard Card Mockups</title>
+<meta name="claude:search" content="Mockups of a pixel-art music card for a cozy fantasy smart home dashboard. A pixel bard with a lute stands on a small tavern stage: he dozes by a candle when it is quiet, strums while music plays, and the album cover hangs on the wall as a gold-framed painting. Two directions are compared, a tavern stage card and a compact card like a washing machine card, with parchment playlist scrolls, a segmented song bar and a speaker picker.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Inter:wght@400;600;700&display=swap">
+<style>
+/* VOICE everyday, a game-like home dashboard
+   IDEA a tavern stage: the bard performs, the album cover hangs on the wall as a painting
+   PICTURE the stage scene with an outlined pixel bard, candle, painting, notes
+   COLOUR night panel #1D2140 on #14172A, tavern wood #3A2E25, gold #C9A14A, parchment #F4EAD5
+   TYPE Pixelify Sans for status + Inter for text
+   LAYOUT two directions as bands, each a row of states; phone stacks one per row */
+:root{color-scheme:dark;--bg:#14172A;--panel:#1D2140;--line:#33395F;--gold:#C9A14A;--goldt:#F7D27A;--text:#ECE4D2;--muted:#A9A3BE;--soft:#CFC8DB;--track:#2C3256;--parch:#F4EAD5;--ink:#2B2620;--coral:#FF8A7A;--green:#7FD17E}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--text);font:16px/1.5 Inter,system-ui,sans-serif;margin:0;overflow-x:clip}
+.band{padding-block:clamp(20px,3vw,40px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px));max-width:1320px;margin:auto}
+h1{font:700 clamp(30px,4vw,44px)/1.05 'Pixelify Sans',monospace;color:var(--goldt);margin:0 0 8px}
+h2{font:700 24px/1.1 'Pixelify Sans',monospace;color:var(--goldt);margin:0 0 4px}
+.lead{color:var(--muted);margin:0;max-width:72ch}
+.why{color:var(--soft);margin:0 0 16px;max-width:72ch;font-size:15px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr));gap:18px;align-items:start}
+.cap{font-size:13px;color:var(--muted);margin:0 0 6px 4px}
+.card{background:var(--panel);border:2px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:12px}
+.card.on{border-color:var(--gold)}
+.card.glow{border-color:var(--gold);animation:glow 3s ease-in-out infinite}
+.card.err{border-color:var(--coral)}
+@keyframes glow{0%,100%{box-shadow:0 0 10px rgba(247,210,122,.3)}50%{box-shadow:0 0 24px rgba(247,210,122,.7)}}
+/* direction A: stage */
+.stage{display:flex;flex-direction:column;gap:12px}
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
+.scene{aspect-ratio:64/30;border-radius:10px;overflow:hidden;border:2px solid #6B5A2E;background:#0E1124}
+.scene svg{display:block;width:100%;height:100%;shape-rendering:crispEdges}
+.txt{display:flex;flex-direction:column;gap:3px}
+.who{font-size:13px;color:var(--muted)}
+.title{font-weight:700;font-size:17px;line-height:1.25}
+.state{font:700 19px/1.15 'Pixelify Sans',monospace;color:var(--goldt)}
+.sub{font-size:13px;color:var(--soft)}
+.spk{align-self:flex-start;margin-top:4px;font-size:13px;padding:5px 10px;border-radius:999px;border:2px solid #4A5070;color:var(--soft);display:inline-flex;gap:6px;align-items:center;white-space:nowrap}
+.spk.on{border-color:var(--gold);color:var(--goldt)}
+.spk i{width:8px;height:8px;background:var(--green)}
+.spk i.zz{background:#4A5070}
+.song{display:flex;flex-direction:column;gap:4px}
+.seg{display:flex;gap:2px}
+.seg i{flex:1;height:6px;background:var(--track)}
+.seg i.on{background:var(--goldt)}
+.seg.wake i.on{animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:.35}}
+.times{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.ctl{display:flex;gap:8px;align-items:center}
+.btn{width:44px;height:44px;border-radius:10px;border:2px solid #4A5070;background:#2E3450;display:grid;place-items:center;flex:none}
+.btn.big{width:52px;height:52px;border-radius:12px;background:var(--gold);border-color:#6B5A2E;box-shadow:0 3px 0 #6B5A2E}
+.btn svg{width:20px;height:20px;shape-rendering:crispEdges}
+.vol{display:flex;gap:2px;flex:1;align-items:center;min-width:90px}
+.vol svg{width:18px;height:18px;flex:none;margin-right:6px;shape-rendering:crispEdges}
+.vol i{flex:1;height:12px;background:var(--track)}
+.vol i.on{background:var(--soft)}
+/* scrolls */
+.shelf{display:flex;gap:10px;overflow-x:auto;padding:4px 2px 8px;scroll-snap-type:x mandatory}
+.scroll{scroll-snap-align:start;flex:none;position:relative;width:112px;height:62px;padding:12px 10px 10px;background:linear-gradient(#F8F0DE,#EADCBC);color:var(--ink);font:700 13px/1.15 'Pixelify Sans',monospace;display:flex;align-items:center;justify-content:center;text-align:center;border-left:2px solid #B89A5E;border-right:2px solid #B89A5E}
+.scroll::before,.scroll::after{content:"";position:absolute;left:-6px;right:-6px;height:8px;border-radius:4px;background:linear-gradient(#D7B06A,#8A6A30);border:1px solid #6B5A2E}
+.scroll::before{top:-4px}.scroll::after{bottom:-4px}
+.scroll .seal{position:absolute;right:6px;bottom:6px;width:10px;height:10px;background:#B8323A;border-radius:50%;box-shadow:inset -2px -2px 0 #7E1F28}
+.scroll.play{outline:2px solid var(--goldt);outline-offset:5px}
+.steps{display:flex;flex-direction:column;gap:3px;font-size:13px;margin-top:4px}
+.ok{color:var(--green)}.now{color:var(--goldt)}.wait{color:var(--muted)}
+.banner{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 12px;border-radius:10px;background:#2A2340;border:2px solid var(--gold)}
+.banner b{font:700 15px 'Pixelify Sans',monospace;color:var(--goldt)}
+.banner span{font:700 15px 'Pixelify Sans',monospace;color:var(--green);white-space:nowrap}
+.act{display:flex;gap:8px;flex-wrap:wrap}
+.act button{font:700 14px 'Pixelify Sans',monospace;min-height:44px;padding:0 14px;border-radius:8px;border:2px solid var(--gold);background:var(--parch);color:var(--ink);box-shadow:0 2px 0 #6B5A2E}
+.act button.ghost{background:transparent;color:var(--soft);border-color:#4A5070;box-shadow:none}
+/* direction B: compact */
+.compact{display:flex;gap:12px;align-items:center}
+.compact .btn.big{margin-left:auto}
+.sprite{flex:none;width:96px;height:96px}
+.sprite svg{width:100%;height:100%;shape-rendering:crispEdges;overflow:visible}
+.mini{display:flex;gap:6px;flex-wrap:wrap}
+.mini span{font:700 12px 'Pixelify Sans',monospace;padding:6px 9px;background:var(--parch);color:var(--ink);border-radius:4px;border-left:4px solid #B89A5E;border-right:4px solid #B89A5E;min-height:30px;display:flex;align-items:center}
+.mini span.play{background:var(--goldt)}
+.mini span.more{background:transparent;color:var(--soft);border-color:#4A5070;border-style:solid;border-width:2px}
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px 28px;color:var(--soft);font-size:15px}
+.notes b{color:var(--goldt);font-weight:600}
+.small{color:var(--muted);font-size:13px}
+/* sprite motion */
+.f1{animation:fr .6s steps(1) infinite}.f2{animation:fr .6s steps(1) infinite reverse}
+@keyframes fr{0%{opacity:1}50%{opacity:0}}
+.note{animation:rise 2.4s steps(6) infinite}.d2{animation-delay:-.8s}.d3{animation-delay:-1.6s}
+@keyframes rise{0%{transform:translate(0,0);opacity:1}100%{transform:translate(5px,-16px);opacity:0}}
+.zz{animation:rise 3s steps(5) infinite}
+.flame{animation:fl .5s steps(2) infinite}
+@keyframes fl{50%{transform:translateY(-1px)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+@media(max-width:600px){.sprite{width:76px;height:76px}}
+</style>
+
+<div class="band">
+  <h1>Bard card · round 2</h1>
+  <p class="lead">Two directions to compare. Both use your Music Assistant playlists as scrolls and wake the speaker before playing. Text is in German, as the cards will follow your HA language.</p>
+</div>
+<div class="band">
+  <h2>A · Tavern stage</h2>
+  <p class="why">The bard gets a small stage: candle, wooden wall, and the album cover hangs on the wall as a gold-framed painting. Big and alive, like the washer, but takes more room.</p>
+  <div class="grid" id="ga"></div>
+</div>
+<div class="band">
+  <h2>B · Compact, like the washer</h2>
+  <p class="why">Same layout as the washer card: sprite left, three lines right, a segmented bar. Scrolls shrink to small tags; the cover is left out. Calm and small.</p>
+  <div class="grid" id="gb"></div>
+</div>
+<div class="band">
+  <div class="notes">
+    <p><b>Speaker</b> is one chip; tapping it opens the list (Soundbar, Samsung TV, LG TV, MacBook). A grey dot means asleep; it gets woken when you play.</p>
+    <p><b>Song bar</b> is 12 segments like the washer, with elapsed and total time.</p>
+    <p><b>Fanfare</b> is a short Music Assistant announcement: music dips, fanfare, music returns.</p>
+    <p><b>Scrolls</b> scroll sideways when you have more than fit; the playing one is outlined in gold.</p>
+  </div>
+  <p class="small">Song and artist are samples; the playlists are from your Music Assistant library. Covers are pixel stand-ins for the real album art.</p>
+</div>
+
+<script>
+{
+const P={h:'#B8323A',H:'#7E1F28',f:'#F7D27A',s:'#F2C9A0',S:'#D9A07A',e:'#14172A',m:'#8A3A3A',c:'#7A5BC4',C:'#523A8F',g:'#C9A14A',b:'#6B5A2E',k:'#3A4068',d:'#2B2620',l:'#C8884A',L:'#7A4E24',o:'#2B1A0E',n:'#8A5A2E',O:'#0B0D1C'};
+const BODY=[
+'..........f.........','.........ff.........','......hhhhf.........','.....hhhhhhh........','....hhhhhhhhh.......','...HHHHHHHHHHH......',
+'.....sssssss........','.....s#sss#s........','.....sssssss........','......ssmss.........','.......sss..........','.....cgggggc........',
+'....ccccccccc.......','...ccccccccccc......','...cCcccccccCc......','...cccbbbbbccc......','...ccccccccccc......','....ccccccccc.......',
+'....CCCCCCCCC.......','.....kkk.kkk........','.....kkk.kkk........','.....kkk.kkk........','....ddd...ddd.......','....ddd...ddd.......'];
+function grid(eyes,ludy,hands){const G=BODY.map(r=>[...r]);
+  if(eyes==='shut'){G[7][6]='S';G[7][10]='S';G[7][7]='S';G[7][9]='S'}else{G[7][6]='e';G[7][10]='e'}
+  const set=(x,y,c)=>{if(y>=0&&y<G.length&&x>=0&&x<22){while(G[y].length<22)G[y].push('.');G[y][x]=c}};
+  const cx=9,cy=16+ludy;
+  for(let y=-2;y<=2;y++)for(let x=-3;x<=3;x++){if(x*x/10+y*y/5>1)continue;set(cx+x,cy+y,(x+y>1)?'L':'l')}
+  set(cx,cy,'o');set(cx-1,cy,'o');
+  for(let i=1;i<=6;i++)set(cx+2+i,cy-1-i,'n');
+  set(cx+9,cy-8,'L');set(cx+9,cy-9,'L');set(cx+10,cy-9,'g');set(cx+8,cy-9,'g');
+  hands.forEach(([x,y])=>{set(x,y,'s');set(x+1,y,'s')});
+  return G}
+// draw with a 1-pixel dark outline around the figure
+function draw(G,ox,oy){let o='';const H=G.length,W=22;const at=(x,y)=>y>=0&&y<H&&x>=0&&x<W&&G[y][x]&&G[y][x]!=='.';
+  for(let y=-1;y<=H;y++)for(let x=-1;x<=W;x++){if(at(x,y))continue;if(at(x-1,y)||at(x+1,y)||at(x,y-1)||at(x,y+1))o+=`<rect x="${x+ox}" y="${y+oy}" width="1" height="1" fill="${P.O}"/>`}
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(at(x,y))o+=`<rect x="${x+ox}" y="${y+oy}" width="1" height="1" fill="${P[G[y][x]]}"/>`;
+  return o}
+const note=(x,y,c,k)=>`<g class="note ${k}" fill="${c}"><rect x="${x}" y="${y}" width="2" height="2"/><rect x="${x+1}" y="${y-3}" width="1" height="3"/><rect x="${x+2}" y="${y-3}" width="1" height="1"/></g>`;
+function bard(pose,ox,oy){
+  if(pose==='sleep')return draw(grid('shut',2,[[6,18],[13,17]]),ox,oy)+`<g class="zz" fill="#CFC8DB"><rect x="${ox+15}" y="${oy+2}" width="3" height="1"/><rect x="${ox+16}" y="${oy+3}" width="1" height="1"/><rect x="${ox+15}" y="${oy+4}" width="3" height="1"/></g>`;
+  let o=`<g class="f1">${draw(grid('open',0,[[14,12],[6,15]]),ox,oy)}</g><g class="f2">${draw(grid('open',0,[[14,12],[6,17]]),ox,oy)}</g>`;
+  if(pose==='play')o+=note(ox+18,oy+4,'#F7D27A','')+note(ox+20,oy+8,'#B98CFF','d2')+note(ox+16,oy+1,'#8FDCFF','d3');
+  if(pose==='wake')o+=note(ox+18,oy+5,'#F7D27A','');
+  if(pose==='fanfare')o+=note(ox+16,oy+2,'#F7D27A','')+note(ox+19,oy+6,'#7FD17E','d2')+note(ox+21,oy+1,'#F7D27A','d3')+note(ox+13,oy,'#FFB27A','d2');
+  return o}
+// stand-in album art: a little pixel sunset, so it reads as a picture
+function art(x,y,w,h,pal){let o='';const bands=pal.length;for(let r=0;r<h;r++)o+=`<rect x="${x}" y="${y+r}" width="${w}" height="1" fill="${pal[Math.min(bands-1,Math.floor(r/h*bands))]}"/>`;
+  o+=`<rect x="${x+w/2-2}" y="${y+h*.45}" width="4" height="2" fill="#FFE7A8"/><rect x="${x+w/2-1}" y="${y+h*.45-1}" width="2" height="1" fill="#FFE7A8"/>`;
+  o+=`<rect x="${x}" y="${y+h-3}" width="${w}" height="3" fill="#14172A"/><rect x="${x+2}" y="${y+h-5}" width="3" height="2" fill="#14172A"/><rect x="${x+w-6}" y="${y+h-6}" width="4" height="3" fill="#14172A"/>`;
+  return o}
+const SUN=['#3550D6','#8F2A4A','#D9862B','#F7D27A'];
+function scene(pose,cover){
+  let o='<svg viewBox="0 0 64 30" preserveAspectRatio="xMidYMax slice" aria-hidden="true">';
+  for(let i=0;i<6;i++)o+=`<rect x="0" y="${i*4}" width="64" height="4" fill="${i%2?'#2E2433':'#352A38'}"/><rect x="0" y="${i*4+3}" width="64" height="1" fill="#231B28"/>`;
+  [14,30,46].forEach(x=>o+=`<rect x="${x}" y="0" width="1" height="24" fill="#231B28"/>`);
+  o+=`<rect x="0" y="23" width="64" height="7" fill="#4A3524"/><rect x="0" y="23" width="64" height="1" fill="#6B4A2E"/><rect x="0" y="26" width="64" height="1" fill="#3A2A1C"/>`;
+  // window with moon, left
+  o+=`<rect x="2" y="3" width="9" height="10" fill="#6B5A2E"/><rect x="3" y="4" width="7" height="8" fill="#14172A"/><rect x="6" y="4" width="1" height="8" fill="#6B5A2E"/><rect x="3" y="8" width="7" height="1" fill="#6B5A2E"/><rect x="8" y="5" width="2" height="2" fill="#FFE7A8"/>`;
+  // painting: gold frame, cover inside
+  o+=`<rect x="38" y="2" width="16" height="14" fill="#6B5A2E"/><rect x="39" y="3" width="14" height="12" fill="#C9A14A"/>`;
+  o+=cover?art(40,4,12,10,SUN):`<rect x="40" y="4" width="12" height="10" fill="#1D2140"/><rect x="45" y="7" width="3" height="3" fill="#33395F"/>`;
+  // rug
+  o+=`<rect x="12" y="27" width="24" height="2" fill="#7E1F28"/><rect x="13" y="27" width="22" height="1" fill="#B8323A"/>`;
+  // candle on a stool
+  const lit=pose!=='sleep';
+  o+=`<rect x="56" y="17" width="7" height="2" fill="#7A4E24"/><rect x="57" y="19" width="1" height="6" fill="#5A3A1E"/><rect x="61" y="19" width="1" height="6" fill="#5A3A1E"/>`;
+  o+=`<rect x="58" y="13" width="2" height="4" fill="#ECE4D2"/><g class="flame"><rect x="58" y="11" width="2" height="2" fill="${lit?'#FFB27A':'#D9862B'}"/><rect x="58.5" y="10" width="1" height="1" fill="#FFE7A8"/></g>`;
+  if(lit)o+=`<rect x="53" y="7" width="11" height="13" fill="#FFE7A8" opacity=".07"/>`;
+  o+=`<g transform="translate(14 3)">${bard(pose,0,0)}</g>`;
+  return o+'</svg>'}
+const sprite=(pose)=>`<div class="sprite"><svg viewBox="-3 -6 28 32" aria-hidden="true">${bard(pose,0,0)}</svg></div>`;
+const ic={prev:'<svg viewBox="0 0 8 8"><rect x="1" y="1" width="1" height="6" fill="#ECE4D2"/><path d="M7 1v6L3 4z" fill="#ECE4D2"/></svg>',
+ next:'<svg viewBox="0 0 8 8"><rect x="6" y="1" width="1" height="6" fill="#ECE4D2"/><path d="M1 1v6l4-3z" fill="#ECE4D2"/></svg>',
+ pause:'<svg viewBox="0 0 8 8"><rect x="2" y="1" width="1.5" height="6" fill="#2B2620"/><rect x="4.5" y="1" width="1.5" height="6" fill="#2B2620"/></svg>',
+ play:'<svg viewBox="0 0 8 8"><path d="M2 1v6l5-3z" fill="#2B2620"/></svg>',
+ vol:'<svg viewBox="0 0 8 8"><rect x="0" y="3" width="2" height="2" fill="#CFC8DB"/><path d="M2 3l3-2v6L2 5z" fill="#CFC8DB"/><rect x="6" y="2" width="1" height="4" fill="#CFC8DB"/></svg>'};
+const segs=(n,cls='')=>`<div class="seg ${cls}">${Array.from({length:12},(_,i)=>`<i class="${i<n?'on':''}"></i>`).join('')}</div>`;
+const song=(n,a,b)=>`<div class="song">${segs(n)}<div class="times"><span>${a}</span><span>${b}</span></div></div>`;
+const controls=(playing)=>`<div class="ctl"><span class="btn">${ic.prev}</span><span class="btn big">${playing?ic.pause:ic.play}</span><span class="btn">${ic.next}</span><div class="vol">${ic.vol}${Array.from({length:10},(_,i)=>`<i class="${i<6?'on':''}"></i>`).join('')}</div></div>`;
+const spk=(name,awake)=>`<span class="spk ${awake?'on':''}"><i class="${awake?'':'zz'}"></i>${name} ▾</span>`;
+const LISTS=['80s','90s Ferienlager','Afro House 2026','Bangers Only','Chill Abend'];
+const shelf=(play)=>`<div class="shelf">${LISTS.map(l=>`<span class="scroll ${l===play?'play':''}">${l}<span class="seal"></span></span>`).join('')}</div>`;
+const mini=(play)=>`<div class="mini">${LISTS.slice(0,4).map(l=>`<span class="${l===play?'play':''}">${l}</span>`).join('')}<span class="more">+3</span></div>`;
+const A=[
+ ['Ruhe','',`<div class="stage"><div class="scene">${scene('sleep',false)}</div><div class="txt"><span class="who">Bard · Wohnzimmer</span><span class="state" style="color:var(--soft)">Der Barde döst</span><span class="sub">Wähle eine Schriftrolle.</span>${spk('Soundbar',false)}</div></div>${shelf()}`],
+ ['Aufwecken','on',`<div class="stage"><div class="scene">${scene('wake',false)}</div><div class="txt"><span class="who">Bard · Wohnzimmer</span><span class="state">Weckt die Soundbar …</span><div class="steps"><span class="ok">✓ eingeschaltet</span><span class="now">◆ wartet auf Music Assistant</span><span class="wait">◇ startet „Bangers Only“</span></div></div></div>${segs(5,'wake')}${shelf('Bangers Only')}`],
+ ['Spielt','on',`<div class="stage"><div class="scene">${scene('play',true)}</div><div class="txt"><span class="title">Mr. Brightside</span><span class="sub">The Killers</span><span class="who">aus „Bangers Only“</span>${spk('Soundbar',true)}</div></div>${song(5,'1:32','3:42')}${controls(true)}${shelf('Bangers Only')}`],
+ ['Quest erledigt: Fanfare','glow',`<div class="banner"><b>Quest erledigt · Wäsche aufhängen</b><span>+30 XP</span></div><div class="stage"><div class="scene">${scene('fanfare',true)}</div><div class="txt"><span class="state">Ta-da!</span><span class="sub">Musik kurz leiser, dann geht es weiter.</span>${spk('Soundbar',true)}</div></div>`],
+ ['Lautsprecher wacht nicht auf','err',`<div class="stage"><div class="scene">${scene('sleep',false)}</div><div class="txt"><span class="who">Bard · Wohnzimmer</span><span class="state" style="color:var(--coral)">Die Soundbar schläft tief</span><span class="sub">Nach 40 Sekunden nicht erreichbar. Netzwerk-Standby an?</span></div></div><div class="act"><button>Nochmal</button><button class="ghost">Auf Samsung TV spielen</button></div>`],
+];
+const B=[
+ ['Ruhe','',`<div class="compact">${sprite('sleep')}<div class="txt"><span class="who">Bard · Wohnzimmer</span><span class="state" style="color:var(--soft)">Der Barde döst</span>${spk('Soundbar',false)}</div></div>${mini()}`],
+ ['Aufwecken','on',`<div class="compact">${sprite('wake')}<div class="txt"><span class="who">Bard · Wohnzimmer</span><span class="state">Weckt die Soundbar …</span><span class="sub">dann „Bangers Only“</span></div></div>${segs(5,'wake')}`],
+ ['Spielt','on',`<div class="compact">${sprite('play')}<div class="txt"><span class="title">Mr. Brightside</span><span class="sub">The Killers · Bangers Only</span>${spk('Soundbar',true)}</div><span class="btn big">${ic.pause}</span></div>${song(5,'1:32','3:42')}${mini('Bangers Only')}`],
+];
+const render=(id,list)=>document.getElementById(id).innerHTML=list.map(([cap,cls,inner])=>`<div><p class="cap">${cap}</p><div class="card ${cls}">${inner}</div></div>`).join('');
+render('ga',A);render('gb',B);
+}
+</script>

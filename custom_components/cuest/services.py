@@ -14,9 +14,11 @@ from homeassistant.util import dt as dt_util
 from .const import (
     DOMAIN,
     SERVICE_ADD_QUEST,
+    SERVICE_BARD_PLAY,
     SERVICE_COMPLETE_QUEST,
     SERVICE_START_QUEST,
 )
+from .bard import BardRunner
 from .coordinator import CuestData
 
 TITLE_MAX = 120
@@ -65,10 +67,43 @@ ADD_SCHEMA = vol.Schema(
 )
 
 
+BARD_SCHEMA = vol.Schema(
+    {
+        vol.Required("player"): cv.entity_domain("media_player"),
+        vol.Optional("media_id"): _unset_ok(cv.string),
+        vol.Optional("media_type", default="playlist"): cv.string,
+        vol.Optional("media_name"): _unset_ok(cv.string),
+        vol.Optional("wake"): cv.entity_ids,
+        vol.Optional("timeout", default=40): vol.All(
+            vol.Coerce(float), vol.Range(min=1, max=300)
+        ),
+        vol.Optional("transfer_from"): _unset_ok(cv.entity_domain("media_player")),
+    }
+)
+
+
 def _data(hass: HomeAssistant) -> CuestData:
     for entry_data in hass.data.get(DOMAIN, {}).values():
         return entry_data["data"]
     raise HomeAssistantError(translation_domain=DOMAIN, translation_key="not_connected")
+
+
+def _bard(hass: HomeAssistant) -> BardRunner:
+    for entry_data in hass.data.get(DOMAIN, {}).values():
+        return entry_data["bard"]
+    raise HomeAssistantError(translation_domain=DOMAIN, translation_key="not_connected")
+
+
+async def _bard_play(call: ServiceCall) -> None:
+    await _bard(call.hass).async_play(
+        player=call.data["player"],
+        media_id=call.data.get("media_id") or None,
+        media_type=call.data["media_type"],
+        media_name=call.data.get("media_name") or None,
+        wake=call.data.get("wake"),
+        timeout=call.data["timeout"],
+        transfer_from=call.data.get("transfer_from") or None,
+    )
 
 
 async def _run(call: ServiceCall, action: str) -> None:
@@ -166,9 +201,11 @@ def async_register_services(hass: HomeAssistant) -> None:
         DOMAIN, SERVICE_ADD_QUEST, _add, ADD_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )
+    hass.services.async_register(DOMAIN, SERVICE_BARD_PLAY, _bard_play, BARD_SCHEMA)
 
 
 def async_remove_services(hass: HomeAssistant) -> None:
     hass.services.async_remove(DOMAIN, SERVICE_COMPLETE_QUEST)
     hass.services.async_remove(DOMAIN, SERVICE_START_QUEST)
     hass.services.async_remove(DOMAIN, SERVICE_ADD_QUEST)
+    hass.services.async_remove(DOMAIN, SERVICE_BARD_PLAY)

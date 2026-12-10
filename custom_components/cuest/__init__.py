@@ -3,17 +3,22 @@
 from __future__ import annotations
 
 import hashlib
+from datetime import timedelta
 from pathlib import Path
 
 from homeassistant.components import frontend
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.start import async_at_started
 
+from .bard import BardRunner, PlaylistLoader
 from .client import CuestClient
 from .const import CONF_SECRET, CONF_URL, DOMAIN
 from .coordinator import CuestData
 from .entities_export import EntityExporter
+from .fanfare import FANFARE_URL, Fanfare
 from .forwarder import Forwarder
 from .http import async_register_http
 from .services import async_register_services, async_remove_services
@@ -26,6 +31,9 @@ _CARD_REGISTERED = f"{DOMAIN}_card_registered"
 
 ARCANE_URL = "/cuest/cuest-arcane.js"
 ARCANE_PATH = Path(__file__).parent / "frontend" / "cuest-arcane.js"
+
+FANFARE_PATH = Path(__file__).parent / "frontend" / "fanfare.wav"
+PLAYLIST_REFRESH = timedelta(minutes=30)
 
 PANEL_URL = "/cuest/cuest-panel.js"
 PANEL_PATH = Path(__file__).parent / "frontend" / "cuest-panel.js"
@@ -46,6 +54,7 @@ async def _async_register_card(hass: HomeAssistant) -> None:
         [
             StaticPathConfig(CARD_URL, str(CARD_PATH), cache_headers=False),
             StaticPathConfig(ARCANE_URL, str(ARCANE_PATH), cache_headers=False),
+            StaticPathConfig(FANFARE_URL, str(FANFARE_PATH), cache_headers=False),
         ]
     )
     card, arcane = await hass.async_add_executor_job(
@@ -94,12 +103,25 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     exporter = EntityExporter(hass, client)
     data = CuestData(hass, client)
     data.async_start()
+    bard = BardRunner(hass)
+    fanfare = Fanfare(hass, entry, bard)
+    playlists = PlaylistLoader(hass, bard)
+
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = {
         "client": client,
         "forwarder": forwarder,
         "exporter": exporter,
         "data": data,
+        "bard": bard,
+        "fanfare": fanfare,
     }
+    fanfare.async_start()
+    entry.async_on_unload(fanfare.async_stop)
+    entry.async_on_unload(playlists.async_stop)
+    entry.async_on_unload(async_at_started(hass, playlists.async_refresh))
+    entry.async_on_unload(
+        async_track_time_interval(hass, playlists.async_refresh, PLAYLIST_REFRESH)
+    )
     await forwarder.async_start()
     await exporter.async_start()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -115,6 +137,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     domain_data = hass.data.get(DOMAIN, {})
     entry_data = domain_data.pop(entry.entry_id, None)
     if entry_data is not None:
+        await entry_data["bard"].async_stop()
         await entry_data["exporter"].async_stop()
         await entry_data["forwarder"].async_stop()
         await entry_data["client"].stop()

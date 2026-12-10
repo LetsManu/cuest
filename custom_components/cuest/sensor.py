@@ -10,6 +10,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .bard import BardRunner
 from .const import DOMAIN
 from .coordinator import CuestData
 
@@ -50,7 +51,8 @@ async def async_setup_entry(
         if new:
             async_add_entities(new)
 
-    async_add_entities([CuestOpenQuestsSensor(data, entry)])
+    bard: BardRunner = hass.data[DOMAIN][entry.entry_id]["bard"]
+    async_add_entities([CuestOpenQuestsSensor(data, entry), CuestBardSensor(bard, entry)])
     add_new_players()
     entry.async_on_unload(data.async_add_listener(add_new_players))
 
@@ -71,6 +73,35 @@ class CuestSensor(SensorEntity):
     @callback
     def _refresh(self) -> None:
         self.async_write_ha_state()
+
+
+class CuestBardSensor(SensorEntity):
+    """Progress of the latest bard_play run."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_translation_key = "bard"
+    _unrecorded_attributes = frozenset({"playlists"})
+
+    def __init__(self, runner: BardRunner, entry: ConfigEntry) -> None:
+        self._runner = runner
+        self._attr_device_info = device_info(entry)
+        self._attr_unique_id = f"{entry.entry_id}_bard"
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(self._runner.async_add_listener(self._refresh))
+
+    @callback
+    def _refresh(self) -> None:
+        self.async_write_ha_state()
+
+    @property
+    def native_value(self) -> str:
+        return self._runner.state
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return dict(self._runner.attributes)
 
 
 class CuestOpenQuestsSensor(CuestSensor):

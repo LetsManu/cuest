@@ -84,10 +84,11 @@
       },
       "celebrations": {
         "title": "Celebrations",
-        "description": "Pick the lights that flash when a quest is done (longer for a level up). Optionally pick a scene to switch on when a power sprint starts. Sounds play in the Cuest page (use its Sound button). For sound from your own speakers, use an automation that listens for the cuest_quest_done and cuest_level_up events.",
+        "description": "Pick the lights that flash when a quest is done (longer for a level up). Optionally pick a scene to switch on when a power sprint starts. Sounds play in the Cuest page (use its Sound button). With \"Play a fanfare when a quest is done\" on, every Music Assistant speaker that is already playing also plays a short fanfare over the music; nothing is woken for it.",
         "data": {
           "lights": "Celebration lights",
-          "scene": "Sprint scene (optional)"
+          "scene": "Sprint scene (optional)",
+          "fanfare": "Play a fanfare when a quest is done"
         }
       }
     },
@@ -106,6 +107,9 @@
     "sensor": {
       "open_quests": {
         "name": "Open quests"
+      },
+      "bard": {
+        "name": "Bard"
       },
       "level": {
         "name": "{player} level"
@@ -127,6 +131,12 @@
     }
   },
   "exceptions": {
+    "bard_no_media": {
+      "message": "Give a media_id to play, or a transfer_from player to take the queue from."
+    },
+    "bard_unknown_player": {
+      "message": "The player {player} does not exist."
+    },
     "quest_not_found": {
       "message": "No matching quest was found. It may already be done."
     },
@@ -191,6 +201,40 @@
         "dedupe_key": {
           "name": "Quest key",
           "description": "Start the newest quest with this key. End it with * to match a prefix, like waste:*."
+        }
+      }
+    },
+    "bard_play": {
+      "name": "Bard: play music",
+      "description": "Wake a speaker if needed, wait until Music Assistant can reach it, then play. Returns at once; sensor.cuest_bard shows the progress.",
+      "fields": {
+        "player": {
+          "name": "Speaker",
+          "description": "The Music Assistant player to play on."
+        },
+        "media_id": {
+          "name": "Media",
+          "description": "What to play, like a Music Assistant URI (library://playlist/12) or a name. Needed unless you move music over from another speaker."
+        },
+        "media_type": {
+          "name": "Media type",
+          "description": "playlist, album, artist, track or radio. Default playlist."
+        },
+        "media_name": {
+          "name": "Display name",
+          "description": "The name the bard card shows while it starts the music."
+        },
+        "wake": {
+          "name": "Wake first",
+          "description": "Entities to switch on before playing, like the TV that hosts the speaker. The speaker itself is always switched on too."
+        },
+        "timeout": {
+          "name": "Wait up to",
+          "description": "How many seconds to wait for the speaker to wake, 1 to 300. Default 40."
+        },
+        "transfer_from": {
+          "name": "Move from",
+          "description": "Move the music that plays on this speaker over instead of starting new music."
         }
       }
     },

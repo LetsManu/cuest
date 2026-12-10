@@ -82,3 +82,25 @@ Unknown phase keys in `phases` are config errors, like other Arcane cards' valid
 ## Rollout
 
 After merge: the owner updates Cuest in the Marketplace; then the Laundry section's spell tile on `system-ok` is replaced by the new card with the owner's entities.
+
+## Amendment: waiting glow and Emptied button
+
+Asked by the owner after rollout: the old spell tile glowed while the laundry
+waited to be emptied, and Zigbee does not reach the Keller, so emptying needs a
+tap somewhere.
+
+- `waiting` (entity, optional): while it is `on` the card glows gold (the
+  Arcane `glow` keyframes, stopped by reduced motion) and shows an **Emptied**
+  button; with no other meta line it reads "waiting to be emptied".
+- `quest_key` (optional, default `laundry:<entity>:*`): the button calls
+  `cuest.complete_quest` with this `dedupe_key`. Cuest credits the signed-in
+  user. The quest completing turns the owner's "Wäsche wartet" template off.
+  A failed call shows a short status note under the button until the next tap.
+- The card's tap target (sprite and text, role=button) and the button are
+  siblings, so the button never opens more-info.
+- At 300 px or narrower the card stacks machine, text and button.
+
+Approaches considered: a door sensor or NFC tag in the Keller (hardware, still
+an option through the laundry blueprint's door/stop inputs; the owner picked a
+Wi-Fi door sensor for later) versus a button on the card (no hardware). Both
+can coexist; this amendment is the card button.

@@ -14,6 +14,8 @@ const NOW = '2026-12-10T09:53:00Z';
 
 const root = (el: HTMLElement) => el.shadowRoot!;
 const card = (el: HTMLElement) => root(el).querySelector<HTMLElement>('.laundry')!;
+const main = (el: HTMLElement) => root(el).querySelector<HTMLElement>('.main')!;
+const emptyBtn = (el: HTMLElement) => root(el).querySelector<HTMLButtonElement>('button.empty');
 const sprite = (el: HTMLElement) => root(el).querySelector('svg.machine')!;
 const bar = (el: HTMLElement) => root(el).querySelector('.bar');
 const segs = (el: HTMLElement) => Array.from(root(el).querySelectorAll('.bar .seg'));
@@ -184,7 +186,7 @@ describe('laundry card', () => {
     const css = CuestLaundryCard.styles.map((s) => (s as { cssText: string }).cssText).join('\n');
     expect(css).toMatch(/\.nw\{white-space:nowrap\}/);
     expect(css).not.toMatch(/\.meta\{[^}]*(nowrap|ellipsis)/);
-    expect(card(el).getAttribute('aria-label')).toBe('Waschmaschine, Fmt running, done at 13:33 · 2 h 40 min left');
+    expect(main(el).getAttribute('aria-label')).toBe('Waschmaschine, Fmt running, done at 13:33 · 2 h 40 min left');
   });
 
   it('total unknown: time shown, no bar', async () => {
@@ -256,7 +258,7 @@ describe('laundry card', () => {
     const el = await mount(TAG, CFG, house('drying'));
     const seen: string[] = [];
     document.body.addEventListener('hass-more-info', (e) => seen.push((e as CustomEvent).detail.entityId));
-    const c = card(el);
+    const c = main(el);
     expect(c.getAttribute('role')).toBe('button');
     expect(c.getAttribute('tabindex')).toBe('0');
     c.click();
@@ -282,5 +284,115 @@ describe('laundry card', () => {
     expect(own).not.toMatch(/rotate|filter:/);
     expect(own).toContain('prefers-reduced-motion: reduce');
     expect(own).toMatch(/\.phase\{[^}]*overflow-wrap:anywhere;hyphens:auto/);
+  });
+
+  describe('waiting to be emptied', () => {
+    const WAIT = 'binary_sensor.laundry_waiting';
+    const withWait = (state: string, waiting: string | null, finish?: string) => {
+      const h = house(state, finish);
+      if (waiting !== null) h.states[WAIT] = st(waiting);
+      return h;
+    };
+
+    it('glows and shows the Emptied button while the waiting sensor is on', async () => {
+      const el = await mount(TAG, { ...CFG, waiting: WAIT }, withWait('power_off', 'on'));
+      expect(card(el).classList.contains('waiting')).toBe(true);
+      expect(emptyBtn(el)?.textContent?.trim()).toBe('Emptied');
+      expect(emptyBtn(el)?.getAttribute('aria-label')).toBe('Mark the laundry as emptied');
+      expect(meta(el)).toBe('waiting to be emptied');
+      expectClean(el);
+    });
+
+    it('keeps the finished time when the machine reports one', async () => {
+      const el = await mount(TAG, { ...CFG, waiting: WAIT }, withWait('end', 'on'));
+      expect(meta(el)).toMatch(/^finished /);
+      expect(emptyBtn(el)).not.toBeNull();
+    });
+
+    it('no glow and no button when the sensor is off, missing, or not configured', async () => {
+      for (const [cfg, h] of [
+        [{ ...CFG, waiting: WAIT }, withWait('power_off', 'off')],
+        [{ ...CFG, waiting: WAIT }, withWait('power_off', null)],
+        [CFG, withWait('power_off', 'on')],
+      ] as const) {
+        const el = await mount(TAG, cfg, h);
+        expect(card(el).classList.contains('waiting')).toBe(false);
+        expect(emptyBtn(el)).toBeNull();
+        expect(meta(el)).toBeNull();
+      }
+    });
+
+    it('Emptied completes the laundry quest of this machine, once, without opening more-info', async () => {
+      const h = withWait('end', 'on');
+      const el = await mount(TAG, { ...CFG, waiting: WAIT }, h);
+      const seen: string[] = [];
+      document.body.addEventListener('hass-more-info', (e) => seen.push((e as CustomEvent).detail.entityId));
+      emptyBtn(el)!.click();
+      await done(el);
+      expect(emptyBtn(el)!.getAttribute('aria-disabled')).toBe('true');
+      emptyBtn(el)!.click();
+      expect(h.callService).toHaveBeenCalledTimes(1);
+      expect(h.callService).toHaveBeenCalledWith('cuest', 'complete_quest', { dedupe_key: 'laundry:sensor.washer_status:*' });
+      expect(seen).toEqual([]);
+      await vi.advanceTimersByTimeAsync(0);
+      await done(el);
+      expect(emptyBtn(el)!.getAttribute('aria-disabled')).toBe('false');
+    });
+
+    it('a failed call shows a note and frees the button; the next tap clears the note', async () => {
+      const h = withWait('end', 'on');
+      (h.callService as unknown as { mockRejectedValueOnce(e: unknown): void }).mockRejectedValueOnce(new Error('quest_not_found'));
+      const el = await mount(TAG, { ...CFG, waiting: WAIT }, h);
+      emptyBtn(el)!.click();
+      await vi.advanceTimersByTimeAsync(0);
+      await done(el);
+      expect(root(el).querySelector('.note[role="status"]')?.textContent).toBe('Cuest could not mark it emptied right now. Try again soon.');
+      expect(emptyBtn(el)!.getAttribute('aria-disabled')).toBe('false');
+      emptyBtn(el)!.click();
+      await vi.advanceTimersByTimeAsync(0);
+      await done(el);
+      expect(root(el).querySelector('.note')).toBeNull();
+      expect(h.callService).toHaveBeenCalledTimes(2);
+    });
+
+    it('gold border wins over the done and error tones while waiting', () => {
+      const css = CuestLaundryCard.styles.map((s) => (s as { cssText: string }).cssText).join('\n');
+      const at = (sel: string) => css.indexOf(sel);
+      expect(at('.laundry.waiting{')).toBeGreaterThan(at('.laundry.well{'));
+      expect(at('.laundry.waiting{')).toBeGreaterThan(at('.laundry.error{'));
+      // Reduced motion must come after the glow rule or the glow keeps running.
+      expect(at('reduce){.laundry.waiting{animation:none}')).toBeGreaterThan(at('.laundry.waiting{border-color'));
+    });
+
+    it('quest_key overrides the quest it completes', async () => {
+      const h = withWait('end', 'on');
+      const el = await mount(TAG, { ...CFG, waiting: WAIT, quest_key: 'laundry:keller' }, h);
+      emptyBtn(el)!.click();
+      expect(h.callService).toHaveBeenCalledWith('cuest', 'complete_quest', { dedupe_key: 'laundry:keller' });
+    });
+
+    it('re-renders when only the waiting sensor changes', async () => {
+      const el = await mount(TAG, { ...CFG, waiting: WAIT }, withWait('power_off', 'on'));
+      expect(emptyBtn(el)).not.toBeNull();
+      (el as unknown as { hass: unknown }).hass = withWait('power_off', 'off');
+      await done(el);
+      expect(emptyBtn(el)).toBeNull();
+    });
+
+    it('rejects a waiting value that is not an entity id', () => {
+      const el = document.createElement(TAG) as unknown as { setConfig(c: unknown): void };
+      expect(() => el.setConfig({ ...CFG, waiting: 'nope' })).toThrow(/waiting/);
+    });
+
+    it('styles: gold glow that reduced motion stops, stacked layout on narrow cards', () => {
+      const css = CuestLaundryCard.styles.map((s) => (s as { cssText: string }).cssText).join('\n');
+      expect(css).toMatch(/\.laundry\.waiting\{[^}]*animation:glow/);
+      expect(css).toMatch(/prefers-reduced-motion: reduce\)\{\.laundry\.waiting\{animation:none\}/);
+      expect(css).toMatch(/@container laundry \(max-width: 300px\)\{\.laundry,\.main\{flex-direction:column/);
+      expect(css).toMatch(/\.empty\{[^}]*min-height:44px/);
+      // The button takes its own line before the name has to break: the text keeps 250 px, the button only what is left.
+      expect(css).toMatch(/\.main\{[^}]*flex:999 1 250px/);
+      expect(css).toMatch(/\.laundry\{[^}]*flex-wrap:wrap/);
+    });
   });
 });

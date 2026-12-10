@@ -72,6 +72,7 @@ export const ARCANE_COPY = {
   bardPick: 'Pick a scroll.',
   bardFrom: 'from “{playlist}”',
   bardWaking: 'Waking {speaker}…',
+  bardStarting: 'Starting {speaker}…',
   bardStepOn: 'switched on',
   bardStepWait: 'waiting for Music Assistant',
   bardStepStart: 'starting {name}',

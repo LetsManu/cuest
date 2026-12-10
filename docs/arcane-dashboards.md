@@ -365,9 +365,10 @@ sideways.
 
 Tap a scroll to play it on the selected speaker. A sleeping speaker is woken
 first (the Cuest action `cuest.bard_play`), and the card shows each step:
-switched on, waiting for Music Assistant, starting the playlist. When a speaker
-does not wake in time the card turns coral and says so, with **Try again** and
-**Play on** the next speaker. Tap the speaker chip to pick another speaker;
+switched on, waiting for Music Assistant, starting the playlist (only the last
+step when the speaker is already awake). When a speaker does not wake in time
+the card turns coral and says so, with **Try again** and **Play on** the next
+speaker. Tap the speaker chip to pick another speaker;
 picking one while music plays moves the music there. The choice is remembered
 per browser. Tap the title to open the player's more-info dialog. When a quest
 is done, a "Quest done · title · +XP" banner shows for 8 seconds and the card

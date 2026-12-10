@@ -22,6 +22,8 @@ const DEFAULT_STATUS = 'sensor.cuest_bard';
 const DEFAULT_TIMEOUT = 40;
 /** How long the quest-done banner shows after `fanfare_at`. */
 const BANNER_MS = 8000;
+/** After the run reports playing, how long a player that does not play yet still shows the start step. */
+const SETTLE_MS = 10_000;
 /** localStorage key prefix for the selected speaker; the first speaker's player completes it. */
 const STORE = 'cuest-bard-speaker:';
 const PARCH_EDGE = '#B89A5E';
@@ -65,7 +67,11 @@ export interface BardRun {
   state: string;
   player: string;
   media_id: string | null;
+  /** The media type the run played; null when the sensor does not say (the action's default then). */
+  media_type: string | null;
   media_name: string | null;
+  /** False when the speaker was already awake and the run only started the music; null when the sensor does not say. */
+  woke: boolean | null;
   step_started: string | null;
   error: 'timeout' | 'play_failed' | null;
   timeout: number | null;
@@ -214,6 +220,9 @@ export class CuestBardCard extends ArcaneCard<BardConfig> {
   /** Clears the quest-done banner when its 8 s are up; `_bannerAt` is the `fanfare_at` it belongs to. */
   private _bannerTimer?: ReturnType<typeof setTimeout>;
   private _bannerAt: number | null = null;
+  /** Re-renders when the start-step hold after a playing run ends; `_settleAt` is the `step_started` it belongs to. */
+  private _settleTimer?: ReturnType<typeof setTimeout>;
+  private _settleAt: number | null = null;
   /** True after a call failed, until the next tap. */
   private _note = false;
   private _volPending: number | null = null;
@@ -318,12 +327,14 @@ export class CuestBardCard extends ArcaneCard<BardConfig> {
     super.connectedCallback();
     this.syncTick();
     this.syncBanner();
+    this.syncSettle();
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
     this.stopTick();
     this.syncBanner();
+    this.syncSettle();
     // A volume waiting behind an in-flight call goes out now; the in-flight reply is ignored after the reset.
     const queued = this._volQueued;
     const id = this._volFor;
@@ -346,6 +357,7 @@ export class CuestBardCard extends ArcaneCard<BardConfig> {
   protected updated(): void {
     this.syncTick();
     this.syncBanner();
+    this.syncSettle();
   }
 
   /** One timer per fanfare: it re-renders when the banner's 8 s are up; none without a current banner. */
@@ -360,6 +372,34 @@ export class CuestBardCard extends ArcaneCard<BardConfig> {
       this._bannerTimer = undefined;
       this.requestUpdate();
     }, Math.max(0, at + BANNER_MS - Date.now()));
+  }
+
+  /** One timer while a playing run holds the start step: it re-renders when the hold's 10 s are up. */
+  private syncSettle(): void {
+    const at = this.isConnected && this._hass && this.config ? this.settling(this._run()) : null;
+    if (at === this._settleAt && (at === null || this._settleTimer !== undefined)) return;
+    if (this._settleTimer !== undefined) clearTimeout(this._settleTimer);
+    this._settleTimer = undefined;
+    this._settleAt = at;
+    if (at === null) return;
+    this._settleTimer = setTimeout(() => {
+      this._settleTimer = undefined;
+      this.requestUpdate();
+    }, Math.max(0, at + SETTLE_MS - Date.now()));
+  }
+
+  /**
+   * Right after the run reports `playing` the player can still be idle for a moment; for up to 10 s after the run's
+   * `step_started` the card keeps the start step instead of dozing off. The start time while that holds; null otherwise.
+   */
+  private settling(run: BardRun | null): number | null {
+    if (run?.state !== 'playing' || !run.step_started) return null;
+    const st = this._hass?.states[this.selected.player]?.state;
+    if (st === 'playing' || st === 'paused') return null;
+    const at = Date.parse(run.step_started);
+    if (!Number.isFinite(at)) return null;
+    const age = Date.now() - at;
+    return age < SETTLE_MS && age > -SETTLE_MS ? at : null;
   }
 
   /** Ticks once a second while the selected player plays, so the song bar moves; no timer otherwise. */
@@ -385,7 +425,9 @@ export class CuestBardCard extends ArcaneCard<BardConfig> {
       state: s.state,
       player: a.player as string,
       media_id: textOrNull(a.media_id),
+      media_type: textOrNull(a.media_type),
       media_name: textOrNull(a.media_name),
+      woke: typeof a.woke === 'boolean' ? a.woke : null,
       step_started: textOrNull(a.step_started),
       error: a.error === 'timeout' || a.error === 'play_failed' ? a.error : null,
       timeout: num(a.timeout),
@@ -631,14 +673,17 @@ export class CuestBardCard extends ArcaneCard<BardConfig> {
     return html`${Array.from({ length: SEGMENTS }, (_, i) => html`<i class=${i < filled ? 'on' : ''}></i>`)}`;
   }
 
-  private wakingText(h: HomeAssistant, sp: Speaker, run: BardRun): TemplateResult {
-    const step = WAKING.indexOf(run.state);
-    const labels = [C.bardStepOn, C.bardStepWait, fill(C.bardStepStart, { name: run.media_name ?? run.media_id ?? '' }).trim()];
+  /** The steps of a run under way; a speaker that was already awake (`woke` false) only has the start step. */
+  private wakingText(h: HomeAssistant, sp: Speaker, run: BardRun, step: number): TemplateResult {
+    const start = fill(C.bardStepStart, { name: run.media_name ?? run.media_id ?? '' }).trim();
+    const skipped = run.woke === false;
+    const labels = skipped ? [start] : [C.bardStepOn, C.bardStepWait, start];
+    const at = skipped ? 0 : step;
     return html`<div class="txt">
       <span class="who">${fill(C.bardTitle, { name: this.nameFor(h) })}</span>
-      <span class="state">${fill(C.bardWaking, { speaker: this.speakerName(h, sp) })}</span>
+      <span class="state">${fill(skipped ? C.bardStarting : C.bardWaking, { speaker: this.speakerName(h, sp) })}</span>
       <div class="steps">${labels.map((label, i) =>
-        i < step ? html`<span class="ok">✓ ${label}</span>` : i === step ? html`<span class="now">◆ ${label}</span>` : html`<span class="wait">◇ ${label}</span>`,
+        i < at ? html`<span class="ok">✓ ${label}</span>` : i === at ? html`<span class="now">◆ ${label}</span>` : html`<span class="wait">◇ ${label}</span>`,
       )}</div>
     </div>`;
   }
@@ -680,7 +725,11 @@ export class CuestBardCard extends ArcaneCard<BardConfig> {
   /** Try again, and with two or more speakers Play on the next one; nothing when the run has no media to repeat. */
   private failedActions(h: HomeAssistant, sp: Speaker, run: BardRun): TemplateResult | typeof nothing {
     if (!run.media_id) return nothing;
-    const media = { media_id: run.media_id, media_type: 'playlist', ...(run.media_name ? { media_name: run.media_name } : {}) };
+    const media = {
+      media_id: run.media_id,
+      ...(run.media_type ? { media_type: run.media_type } : {}),
+      ...(run.media_name ? { media_name: run.media_name } : {}),
+    };
     const all = this.config.speakers;
     const i = (all.indexOf(sp) + 1) % all.length;
     const next = all[i];
@@ -756,7 +805,8 @@ export class CuestBardCard extends ArcaneCard<BardConfig> {
     const sp = this.selected;
     const s = h.states[sp.player];
     const run = this._run();
-    const step = run ? WAKING.indexOf(run.state) : -1;
+    // A playing run whose player does not play yet holds the start step (the last one) for a moment.
+    const step = run ? (this.settling(run) !== null ? WAKING.length - 1 : WAKING.indexOf(run.state)) : -1;
     const media = !!s && (s.state === 'playing' || s.state === 'paused');
     const fanfare = this.fanfare(h);
     let pose: Pose;
@@ -765,7 +815,7 @@ export class CuestBardCard extends ArcaneCard<BardConfig> {
     let failed = false;
     if (step >= 0) {
       pose = 'wake';
-      body = this.wakingText(h, sp, run!);
+      body = this.wakingText(h, sp, run!, step);
       below = html`<div class="bar blink" aria-hidden="true">${this.segments(4 * (step + 1))}</div>`;
     } else if (s && media) {
       // Music started another way wins over a failed run, which the sensor keeps until the next call.

@@ -67,7 +67,9 @@ const sensor = (state: string, over: Record<string, unknown> = {}) =>
   st(state, {
     player: SB,
     media_id: 'library://playlist/7',
+    media_type: 'playlist',
     media_name: 'Bangers Only',
+    woke: true,
     step_started: '2026-12-10T11:59:58Z',
     error: null,
     timeout: 40,
@@ -378,13 +380,70 @@ describe('waking stage', () => {
       state: 'waiting',
       player: SB,
       media_id: 'library://playlist/7',
+      media_type: 'playlist',
       media_name: 'Bangers Only',
+      woke: true,
       step_started: '2026-12-10T11:59:58Z',
       error: null,
       timeout: 40,
     });
     el._speaker = 1;
     expect(el._run()).toBeNull();
+  });
+
+  it('a speaker that was already awake only shows the start step', async () => {
+    const el = await mount(TAG, CFG, house(st('idle', { friendly_name: 'Soundbar MA' }), sensor('starting', { woke: false })));
+    expect(stage(el).classList.contains('p-wake')).toBe(true);
+    expect(text(el)).toContain('Starting Soundbar…');
+    expect(text(el)).not.toContain('Waking');
+    expect(steps(el)).toEqual(['◆ starting Bangers Only']);
+    expect(on(segs(el))).toBe(12);
+    expectClean(el);
+  });
+
+  it('a woken speaker keeps the three steps while starting', async () => {
+    const el = await mount(TAG, CFG, house(asleep(), sensor('starting', { woke: true })));
+    expect(text(el)).toContain('Waking Soundbar…');
+    expect(steps(el)).toEqual(['✓ switched on', '✓ waiting for Music Assistant', '◆ starting Bangers Only']);
+  });
+
+  it('a sensor without woke keeps the three steps', async () => {
+    const el = await mount(TAG, CFG, house(asleep(), sensor('starting', { woke: undefined })));
+    expect(steps(el)).toHaveLength(3);
+  });
+
+  it('just after the run reports playing, an idle player keeps the start step for up to 10 s', async () => {
+    const h = house(st('idle', { friendly_name: 'Soundbar MA' }), sensor('playing', { step_started: '2026-12-10T11:59:59Z' }));
+    const el = await mount(TAG, CFG, h);
+    expect(stage(el).classList.contains('p-wake')).toBe(true);
+    expect(text(el)).toContain('Waking Soundbar…');
+    expect(text(el)).not.toContain('The bard dozes');
+    expect(steps(el)).toEqual(['✓ switched on', '✓ waiting for Music Assistant', '◆ starting Bangers Only']);
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(9000);
+    await done(el);
+    expect(text(el)).toContain('The bard dozes');
+    expect(root(el).querySelector('.steps')).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('the start step hold ends as soon as the music plays, and leaving the page clears its timer', async () => {
+    const h = house(st('idle', { friendly_name: 'Soundbar MA' }), sensor('playing', { woke: false }));
+    const el = await mount<Card>(TAG, CFG, h);
+    expect(text(el)).toContain('Starting Soundbar…');
+    h.states[SB] = player();
+    el.hass = { ...h };
+    await done(el);
+    expect(stage(el).classList.contains('p-play')).toBe(true);
+    expect(text(el)).toContain('Mr. Brightside');
+    el.remove();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('an old playing run does not hold the start step', async () => {
+    const el = await mount(TAG, CFG, house(st('idle', { friendly_name: 'Soundbar MA' }), sensor('playing', { step_started: '2026-12-10T11:59:40Z' })));
+    expect(text(el)).toContain('The bard dozes');
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('follows the selected speaker', async () => {
@@ -858,6 +917,27 @@ describe('failed run', () => {
     expectClean(el);
   });
 
+  it('Try again and Play on repeat the run\'s media type, and leave it out when the sensor has none', async () => {
+    const h = house(asleep(), sensor('failed', { error: 'play_failed', media_type: 'album' }));
+    const el = await mount(TAG, CFG, h);
+    act(el, 'Try again')!.click();
+    expect(h.callService).toHaveBeenLastCalledWith('cuest', 'bard_play', {
+      player: SB,
+      media_id: 'library://playlist/7',
+      media_type: 'album',
+      media_name: 'Bangers Only',
+    });
+    const h2 = house(asleep(), sensor('failed', { error: 'play_failed', media_type: undefined }));
+    const bare = await mount(TAG, CFG, h2);
+    act(bare, 'Play on Samsung TV')!.click();
+    expect(h2.callService).toHaveBeenLastCalledWith('cuest', 'bard_play', {
+      player: TV,
+      wake: [TV_WAKE],
+      media_id: 'library://playlist/7',
+      media_name: 'Bangers Only',
+    });
+  });
+
   it('play_failed has its own words', async () => {
     const el = await mount(TAG, CFG, house(asleep(), sensor('failed', { error: 'play_failed' })));
     expect(text(el)).toContain('Soundbar would not start the music');
@@ -963,7 +1043,7 @@ describe('fanfare banner', () => {
   });
 });
 
-describe('Task 4 review rulings', () => {
+describe('title, cover, volume and play guard', () => {
   it('tapping the title block opens more-info for the selected player', async () => {
     const el = await mount<Card>(TAG, CFG, house(player()));
     const seen: string[] = [];
@@ -1027,6 +1107,7 @@ describe('bard copy', () => {
       bardOther: C.bardOther,
       bardQuestDone: C.bardQuestDone,
       bardXp: C.bardXp,
+      bardStarting: C.bardStarting,
     }).toEqual({
       bardShelf: 'Playlists',
       bardNoPlaylists: 'Mark playlists as favourites in Music Assistant',
@@ -1040,6 +1121,7 @@ describe('bard copy', () => {
       bardOther: 'Play on {speaker}',
       bardQuestDone: 'Quest done · {title}',
       bardXp: '+{xp} XP',
+      bardStarting: 'Starting {speaker}…',
     });
   });
 });

@@ -1,12 +1,15 @@
 import { css, html, nothing, svg, unsafeCSS, type TemplateResult } from 'lit';
+import { unsafeSVG } from 'lit/directives/unsafe-svg.js';
 import type { HomeAssistant } from '../hass-types';
 import { ArcaneCard, ConfigError, isObject, navigate, registerCard, v } from './base';
 import { ARCANE_COPY, fill } from './copy';
 import { clockLine, clockZone, fmtTemp, num } from './format';
 import { lightStats } from './house';
 import { missingOrbEntity, orbColorText, orbValue, renderOrb, validateOrb, type OrbItem } from './orb';
+import { alpineScene, DRIFT, VIEW, type Box, type Layout, type Scene } from './alpine';
+import { mix, sunInfo, type SunInfo } from './sky';
 import { ARCANE, FONT_BODY, FONT_PIXEL } from './theme';
-import { doorMode, smokeOn, vacuumMode, weatherKind, type DoorMode, type VacuumMode, type WeatherKind } from './village';
+import { doorMode, skyWeather, smokeOn, vacuumMode, weatherKind, type DoorMode, type VacuumMode } from './village';
 
 const C = ARCANE_COPY;
 const A = ARCANE;
@@ -22,6 +25,7 @@ interface HeaderConfig {
   door?: string;
   weather?: string;
   vacuum?: string;
+  sun: string;
   variant: Variant;
   orbs: OrbItem[];
   link?: { name: string; path: string };
@@ -35,21 +39,6 @@ const isHeading = (v: Variant): boolean => v === 'title' || v === 'section';
 /** Lit windows out of 5: none when no light is on, otherwise at least one. */
 export const litWindows = (on: number, total: number): number => (on === 0 || total === 0 ? 0 : Math.max(1, Math.min(5, Math.round((5 * on) / total))));
 
-const STARS_PHONE = [
-  { left: '30px', top: '20px', delay: 0 },
-  { left: '96px', top: '46px', delay: 0.8 },
-  { left: '170px', top: '18px', delay: 1.6 },
-  { left: '250px', top: '40px', delay: 0.4 },
-  { left: '330px', top: '24px', delay: 2.2 },
-];
-const STARS_WIDE = [
-  { left: '6%', top: '18px', delay: 0 },
-  { left: '22%', top: '40px', delay: 0.8 },
-  { left: '48%', top: '16px', delay: 1.6 },
-  { left: '66%', top: '34px', delay: 0.4 },
-  { left: '88%', top: '22px', delay: 2.2 },
-];
-
 // Shooting stars: one shared 90 s cycle with uneven offsets, so a streak crosses every 26-33 s in a different spot;
 // each is visible ~1.5 % of the cycle (about 1.3 s).
 const SHOOTS = [
@@ -58,71 +47,88 @@ const SHOOTS = [
   { left: '92%', top: '8px', dur: 90, delay: 59 },
 ];
 
-/** Deterministic particle layout: n items spread across the width with staggered delays. */
-const particles = (n: number, cls: 'drop' | 'flake', dur: number): TemplateResult[] =>
-  Array.from({ length: n }, (_, i) => {
-    const left = (i * 37 + 11) % 100;
-    const delay = ((i * 0.53) % dur).toFixed(2);
-    const d = (dur * (0.85 + ((i * 7) % 5) * 0.08)).toFixed(2);
-    return html`<span class="${cls}" style="left:${left}%;animation-duration:${d}s;animation-delay:-${delay}s"></span>`;
-  });
-
-// Lit ones fill from the first: the big house's left windows, the small house, the lamp post, then the big house's
-// right window, so four lit match the mockup (its right window stays dark). y = 210 - bottom - height.
-const WINDOWS = [
-  { x: 42, y: 128, w: 16, h: 16, delay: 0 },
-  { x: 68, y: 128, w: 16, h: 16, delay: 1 },
-  { x: 172, y: 148, w: 12, h: 12, delay: 2 },
-  { x: 245, y: 124, w: 16, h: 12, delay: 0 },
-  { x: 94, y: 128, w: 16, h: 16, delay: 0 },
+/**
+ * Sun values rounded to the steps the scene follows: 1° of elevation, 2 % of the day or the night. Nothing in the scene
+ * changes beyond ±21°, and day progress only matters while the sun is drawn (above −5°), night progress only while
+ * the moon is (below −3°), so the rest is left out and does not rebuild the scene.
+ */
+export const sunSteps = (s: SunInfo): (number | null)[] => [
+  Math.round(Math.max(-21, Math.min(21, s.elevation))),
+  s.elevation > -5 ? Math.round(s.dayProgress * 50) : null,
+  s.elevation < -3 ? Math.round(s.nightProgress * 50) : null,
 ];
+
+/** Shooting stars need a clear, dark sky: at least half the star opacity. */
+const SHOOT_MIN_STARS = 0.5;
+
+const drift = (name: string, l: Layout) => `@keyframes ${name}{from{transform:translateX(${DRIFT[l].from}px)}to{transform:translateX(${DRIFT[l].to}px)}}`;
 
 export class CuestArcaneHeader extends ArcaneCard<HeaderConfig> {
   readonly tag = TAG;
   private _first?: ReturnType<typeof setTimeout>;
   private _tick?: ReturnType<typeof setInterval>;
+  /** The last scene and its key, so the per-minute clock render reuses it. */
+  private _scene?: { key: string; scene: Scene };
 
   static styles = [
     ...ArcaneCard.styles,
     css`
       :host{container-type:inline-size}
-      .sky{position:relative;overflow:hidden;background:linear-gradient(${u(A.skyTop)},${u(A.skyBottom)});border-bottom:3px solid ${u(A.rim)};border-radius:var(--arc-radius)}
+      .sky{position:relative;overflow:hidden;border-bottom:3px solid ${u(A.rim)};border-radius:var(--arc-radius)}
       .sky.phone{height:210px}
+      .sky.wide{min-height:170px}
+      .village{position:absolute;left:0;bottom:0;width:100%;height:100%;pointer-events:none}
+      .textplate{display:inline-block;width:fit-content;background:rgba(12,14,32,.62);border-radius:6px;padding:2px 8px}
       .titles{display:flex;flex-direction:column;gap:4px}
       .phone .titles{position:absolute;left:16px;top:18px}
       h1{margin:0;font-family:${u(FONT_PIXEL)};font-weight:700;color:${u(A.goldText)};font-size:28px}
-      .wide h1{font-size:34px}
-      .status{font-size:13px;color:${u(A.soft)}}
+      .wide h1{font-size:34px;line-height:1}
+      .status{font-size:13px;color:${u(A.headerText)}}
       .wide .status{font-size:14px;margin-top:4px}
-      .moon{position:absolute;right:40px;top:30px;width:34px;height:34px;border-radius:99px;background:#F3E6C0;box-shadow:0 0 24px #F3E6C0}
-      .moon-cut{position:absolute;right:30px;top:26px;width:30px;height:30px;border-radius:99px;background:#1A1F3E}
-      .village{position:absolute;left:0;bottom:0;width:100%;height:210px}
+      .status,.temps,.orbitem{text-shadow:0 1px 0 rgba(0,0,0,.55),0 0 3px rgba(0,0,0,.45)}
+      .sky h1{text-shadow:2px 0 0 rgba(8,10,24,.9),-2px 0 0 rgba(8,10,24,.9),0 2px 0 rgba(8,10,24,.9),0 -2px 0 rgba(8,10,24,.9),2px 2px 0 rgba(8,10,24,.9),-2px 2px 0 rgba(8,10,24,.9),2px -2px 0 rgba(8,10,24,.9),-2px -2px 0 rgba(8,10,24,.9),0 3px 0 rgba(0,0,0,.55),0 0 4px rgba(0,0,0,.5)}
+      /* The theme flickers every .win and sizes .star as a 3px HTML span; in the scene only lit windows flicker and a star is one unit. */
+      .win{animation:none}
       .win.lit{animation:flicker 4s ease-in-out infinite}
-      .halo{filter:blur(4px);opacity:.85}
+      .star{width:1px;height:1px;animation:none}
+      .tw{animation:twinkle 3.5s ease-in-out infinite}
+      .cloud{animation:cloudp 90s steps(${u(String(DRIFT.phone.to - DRIFT.phone.from))}) infinite}
+      .wide .cloud{animation-name:cloudw;animation-timing-function:steps(${u(String(DRIFT.wide.to - DRIFT.wide.from))})}
+      ${u(drift('cloudp', 'phone'))}
+      ${u(drift('cloudw', 'wide'))}
+      /* Rain slants: each of the 16 steps moves a drop 1 unit right and 5 down. */
+      .drop{animation:fall 1.1s steps(16) infinite}
+      .flake{animation:drift 6s linear infinite}
+      @keyframes fall{to{transform:translate(16px,80px)}}
+      @keyframes drift{0%{transform:translate(0,0)}50%{transform:translate(3px,40px)}100%{transform:translate(-1px,80px)}}
+      .flash{animation:flash 11s linear infinite}
+      @keyframes flash{0%,90%,93%,100%{opacity:0}91%,94%{opacity:.35}}
       .heading.plate{border-radius:6px}
       .heading{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:44px}
       .heading.title{padding-top:12px}
       .heading.section{padding-top:4px;min-height:0}
       .heading .link{flex:none;min-height:44px;background:none;border:0;padding:0 2px;color:${u(A.goldText)};font:600 14px ${u(FONT_BODY)};text-decoration:underline;cursor:pointer}
       .heading .link:hover{color:${u(A.lantern)}}
-      .temps{position:absolute;right:16px;bottom:44px;font-size:12px;color:${u(A.soft)};text-align:right}
-      .inner{max-width:1280px;margin:0 auto;padding:22px 24px;display:flex;flex-wrap:wrap;align-items:center;gap:24px;position:relative}
+      .temps{position:absolute;right:16px;bottom:44px;font-size:12px;color:${u(A.headerText)};text-align:right}
+      /* Left-aligned over the chalet, which the scene anchors bottom-left; the top inset keeps the title above its roof. */
+      .inner{max-width:1280px;margin:0;padding:12px 24px 22px;display:flex;flex-wrap:wrap;align-items:flex-start;gap:24px;position:relative}
       .inner .titles{flex:1 1 260px}
-      .orbrow{display:flex;gap:22px;flex-wrap:wrap}
+      /* When the orbs wrap under the title they keep to the right, off the chalet. */
+      .orbrow{display:flex;gap:22px;flex-wrap:wrap;margin-left:auto}
       .orbitem{display:flex;align-items:center;gap:10px}
       .orbitem .val{font-family:${u(FONT_BODY)};font-weight:700;font-variant-numeric:tabular-nums;font-size:18px}
-      .orbitem .what{font-size:12px;color:${u(A.muted)}}
+      .orbitem .what{font-size:12px;color:${u(A.headerMuted)}}
       @container (max-width:600px){
         .inner{padding:16px;gap:12px}
         .orbrow{display:grid;grid-template-columns:repeat(var(--orbs,3),minmax(0,1fr));gap:12px;width:100%}
-        .orbitem{flex-direction:column;text-align:center;gap:4px}
+        .orbitem{flex-direction:column;align-items:center;text-align:center;gap:4px}
         .orbitem svg.orb{width:56px;height:56px}
         .orbitem .val{font-size:16px}
       }
       .shoot{position:absolute;width:70px;height:2px;border-radius:2px;opacity:0;background:linear-gradient(90deg,${u(A.goldText)},transparent);animation:shoot linear infinite}
       @keyframes shoot{0%{opacity:0;transform:translate(0,0) rotate(-20deg)}0.4%{opacity:1}1.5%{opacity:0;transform:translate(-170px,62px) rotate(-20deg)}100%{opacity:0;transform:translate(-170px,62px) rotate(-20deg)}}
       .smoke{fill:#B9B3C9;transform-box:fill-box;transform-origin:center;opacity:0;animation:puff 4.5s ease-out infinite}
-      @keyframes puff{0%{opacity:0;transform:translate(0,0) scale(.6)}15%{opacity:.5}100%{opacity:0;transform:translate(12px,-22px) scale(1.7)}}
+      @keyframes puff{0%{opacity:0;transform:translate(0,0) scale(.6)}15%{opacity:.5}100%{opacity:0;transform:translate(4px,-8px) scale(1.7)}}
       .door{transform-box:fill-box;transform-origin:0 50%;transition:transform .9s ease}
       .door.open{transform:scaleX(.3)}
       .doorlight{fill:${u(A.lantern)}}
@@ -133,18 +139,12 @@ export class CuestArcaneHeader extends ArcaneCard<HeaderConfig> {
       .robot.roam{animation:roam 16s ease-in-out infinite alternate}
       .robot.return{animation:home 6s ease-out both}
       .robot.error .led{animation:pulse 1.2s ease-in-out infinite;fill:${u(A.ember)}}
-      @keyframes roam{from{transform:translateX(0)}to{transform:translateX(200px)}}
-      @keyframes home{from{transform:translateX(90px)}to{transform:translateX(0)}}
-      .weather{position:absolute;inset:0;pointer-events:none;overflow:hidden}
-      .drop{position:absolute;top:-16px;width:1px;height:10px;background:rgba(170,200,240,.65);animation:fall 1.1s linear infinite}
-      .weather.heavy .drop{height:14px;background:rgba(170,200,240,.8)}
-      .flake{position:absolute;top:-8px;width:3px;height:3px;border-radius:99px;background:#F4F6FF;opacity:.85;animation:drift 6s linear infinite}
-      @keyframes fall{to{transform:translateY(260px)}}
-      @keyframes drift{0%{transform:translate(0,0)}50%{transform:translate(8px,120px)}100%{transform:translate(-4px,250px)}}
-      .flash{position:absolute;inset:0;background:#E8EEFF;opacity:0;pointer-events:none;animation:flash 11s linear infinite}
-      @keyframes flash{0%,90%,93%,100%{opacity:0}91%,94%{opacity:.35}}
+      @keyframes roam{from{transform:translateX(0)}to{transform:translateX(var(--roam))}}
+      @keyframes home{from{transform:translateX(calc(var(--roam) * .6))}to{transform:translateX(0)}}
       @media (prefers-reduced-motion: reduce){
         .win.lit{animation:none}
+        .cloud,.wide .cloud{animation-play-state:paused}
+        .tw{animation:none}
         .shoot,.smoke,.drop,.flake,.flash{animation:none;display:none}
         .robot,.robot.roam,.robot.return,.robot.error .led{animation:none}
         .door{animation:none;transition:none}
@@ -180,6 +180,7 @@ export class CuestArcaneHeader extends ArcaneCard<HeaderConfig> {
       door: v.entity(raw, 'door', TAG),
       weather: v.entity(raw, 'weather', TAG),
       vacuum: v.entity(raw, 'vacuum', TAG),
+      sun: v.entity(raw, 'sun', TAG) ?? 'sun.sun',
       variant,
       orbs: v.list(raw, 'orbs', TAG, 4).map((o) => validateOrb(o, TAG)),
     };
@@ -201,7 +202,8 @@ export class CuestArcaneHeader extends ArcaneCard<HeaderConfig> {
       litWindows(lights.on, lights.total),
       c.outside ? h.states[c.outside]?.state : null,
       c.inside ? h.states[c.inside]?.state : null,
-      weatherKind(h, c.weather),
+      c.weather ? h.states[c.weather]?.state : null,
+      sunSteps(sunInfo(h, c.sun, Date.now())),
       ...(c.variant === 'phone' ? [smokeOn(h, c.heating), doorMode(h, c.door, Date.now()), vacuumMode(h, c.vacuum)] : []),
     ]);
   }
@@ -267,78 +269,70 @@ export class CuestArcaneHeader extends ArcaneCard<HeaderConfig> {
     return clockLine(new Date(), h.locale?.language, clockZone(h.locale, h.config));
   }
 
-  private stars(list: typeof STARS_PHONE): TemplateResult[] {
-    return [
-      ...list.map((s) => html`<span class="star" style="left:${s.left};top:${s.top};animation-delay:${s.delay}s"></span>`),
-      ...SHOOTS.map((s) => html`<span class="shoot" style="left:${s.left};top:${s.top};animation-duration:${s.dur}s;animation-delay:${s.delay}s"></span>`),
-    ];
+  /** The scene for the current sun, weather and lights, rebuilt only when its rounded inputs change. */
+  private scene(h: HomeAssistant, layout: Layout): Scene {
+    const c = this.config;
+    const sun = sunInfo(h, c.sun, Date.now());
+    const fall = weatherKind(h, c.weather);
+    const l = lightStats(h);
+    const lit = litWindows(l.on, l.total);
+    const key = JSON.stringify([layout, ...sunSteps(sun), c.weather ? (h.states[c.weather]?.state ?? null) : null, fall, lit]);
+    if (this._scene?.key !== key) {
+      this._scene = { key, scene: alpineScene({ layout, sun, weather: skyWeather(h, c.weather), fall, lit, clock: Date.now() / 1000 }) };
+    }
+    return this._scene.scene;
   }
 
-  private weather(kind: WeatherKind): TemplateResult | typeof nothing {
-    if (kind === 'none') return nothing;
-    const fall =
-      kind === 'snow' ? particles(18, 'flake', 6)
-      : kind === 'mix' ? [...particles(9, 'drop', 1.1), ...particles(9, 'flake', 6)]
-      : kind === 'heavy' ? particles(28, 'drop', 0.8)
-      : kind === 'flash' ? []
-      : particles(16, 'drop', 1.1);
-    return html`<div class="weather ${kind}" aria-hidden="true">${fall}${kind === 'storm' || kind === 'flash' ? html`<div class="flash"></div>` : nothing}</div>`;
+  /** The scene with its overlays, then shooting stars: the shared back of both layouts. */
+  private backdrop(layout: Layout, scene: Scene, overlays: unknown = nothing) {
+    const view = VIEW[layout];
+    return html`<svg class="village" width="100%" height=${layout === 'phone' ? '210' : '100%'} viewBox=${view.box} preserveAspectRatio=${view.aspect}
+        shape-rendering="crispEdges" aria-hidden="true" focusable="false">${unsafeSVG(scene.svg)}${overlays}</svg>
+      ${scene.stars >= SHOOT_MIN_STARS ? SHOOTS.map((s) => html`<span class="shoot" style="left:${s.left};top:${s.top};animation-duration:${s.dur}s;animation-delay:${s.delay}s"></span>`) : nothing}`;
   }
 
-  /** Front door of the big house: the leaf swings open over a lit doorway; ember once it has been open long. */
-  private door(mode: DoorMode) {
+  /** Front door of the chalet: the leaf swings open over a lit doorway; ember once it has been open long. */
+  private door(mode: DoorMode, d: Box, fill: string) {
     const open = mode === 'open' || mode === 'long';
     const long = mode === 'long' ? ' long' : '';
-    return svg`${open ? svg`<polygon class="spill${long}" points="64,176 82,176 96,188 50,188"/><rect class="doorlight${long}" x="64" y="150" width="18" height="26"/>` : nothing}
-      <rect class="door${open ? ' open' : ''}${long}" x="64" y="150" width="18" height="26" fill="#2A2018"/>`;
+    const foot = d.y + d.h;
+    return svg`${open ? svg`<g class="spill${long}"><rect x="${d.x - 1}" y="${foot}" width="${d.w + 2}" height="2"/><rect x="${d.x - 2}" y="${foot + 2}" width="${d.w + 4}" height="2"/></g><rect class="doorlight${long}" x="${d.x}" y="${d.y}" width="${d.w}" height="${d.h}"/>` : nothing}
+      <rect class="door${open ? ' open' : ''}${long}" x="${d.x}" y="${d.y}" width="${d.w}" height="${d.h}" fill="${fill}"/>`;
   }
 
-  private robot(mode: VacuumMode) {
+  private robot(mode: VacuumMode, r: { x: number; y: number; span: number }) {
     if (mode === 'none') return nothing;
-    return svg`<g class="robot ${mode}"><rect x="86" y="168" width="16" height="7" rx="3.5" fill="#8E96B8"/><rect x="88" y="166" width="12" height="3" rx="1.5" fill="#B7BDD6"/><circle class="led" cx="99" cy="171" r="1.3" fill="${A.waterText}"/></g>`;
+    return svg`<g class="robot ${mode}" style="--roam:${r.span}px"><rect x="${r.x}" y="${r.y}" width="5" height="2" fill="#8E96B8"/><rect x="${r.x + 1}" y="${r.y - 1}" width="3" height="1" fill="#B7BDD6"/><rect class="led" x="${r.x + 4}" y="${r.y}" width="1" height="1" fill="${A.waterText}"/></g>`;
+  }
+
+  private smoke(c: { x: number; y: number }) {
+    return [0, 1.5, 3].map((d) => svg`<rect class="smoke" x="${c.x - 1}" y="${c.y - 2}" width="2" height="2" style="animation-delay:${d}s"/>`);
   }
 
   private phone(h: HomeAssistant): TemplateResult {
     const c = this.config;
-    const l = lightStats(h);
-    const lit = litWindows(l.on, l.total);
+    const scene = this.scene(h, 'phone');
+    const a = scene.anchors;
     const out = this.temp(h, c.outside, C.header.outside);
     const inn = this.temp(h, c.inside, C.header.inside);
-    const smoke = smokeOn(h, c.heating);
-    return html`<div class="sky phone">
-      ${this.stars(STARS_PHONE)}
-      ${this.weather(weatherKind(h, c.weather))}
-      <span class="moon"></span><span class="moon-cut"></span>
-      <div class="titles"><h1>${c.title}</h1><span class="status">${this.clock(h)} · ${c.mood}</span></div>
-      <svg class="village" width="100%" height="210" viewBox="0 0 390 210" preserveAspectRatio="xMidYMax meet" aria-hidden="true" focusable="false">
-        <rect class="ground" x="-1200" y="176" width="2790" height="34" fill="${A.wellDoneBg}"/>
-        <rect class="chimney" x="110" y="88" width="9" height="20" fill="#4E2C24"/>
-        ${smoke ? [0, 1.5, 3].map((d) => svg`<circle class="smoke" cx="114.5" cy="85" r="3.5" style="animation-delay:${d}s"/>`) : nothing}
-        <g class="house"><rect x="28" y="114" width="96" height="62" fill="#3B3226"/><polygon points="20,114 132,114 76,78" fill="#6B3A2E"/>${this.door(doorMode(h, c.door, Date.now()))}</g>
-        <g class="house"><rect x="150" y="132" width="64" height="44" fill="#34302A"/><polygon points="144,132 220,132 182,106" fill="#5A3328"/></g>
-        <rect x="250" y="136" width="6" height="40" fill="#3B3226"/>
-        ${WINDOWS.slice(0, lit).map((w) => svg`<rect class="halo" x="${w.x - 3}" y="${w.y - 3}" width="${w.w + 6}" height="${w.h + 6}" fill="${A.goldText}"/>`)}
-        ${WINDOWS.map((w, i) =>
-          i < lit
-            ? svg`<rect class="win lit" x="${w.x}" y="${w.y}" width="${w.w}" height="${w.h}" fill="${A.goldText}" style="animation-delay:${w.delay}s"/>`
-            : svg`<rect class="win" x="${w.x}" y="${w.y}" width="${w.w}" height="${w.h}" fill="${A.windowDark}" style="animation:none"/>`,
-        )}
-        ${this.robot(vacuumMode(h, c.vacuum))}
-      </svg>
-      ${out || inn ? html`<div class="temps">${out ? html`<div>${out}</div>` : nothing}${inn ? html`<div>${inn}</div>` : nothing}</div>` : nothing}
+    const overlays = svg`${a.chimney && smokeOn(h, c.heating) ? this.smoke(a.chimney) : nothing}${a.door ? this.door(doorMode(h, c.door, Date.now()), a.door, scene.door) : nothing}${a.robot ? this.robot(vacuumMode(h, c.vacuum), a.robot) : nothing}`;
+    return html`<div class="sky phone" style="background:${scene.top}">
+      ${this.backdrop('phone', scene, overlays)}
+      <div class="titles"><h1>${c.title}</h1><span class="status textplate">${this.clock(h)} · ${c.mood}</span></div>
+      ${out || inn ? html`<div class="temps textplate">${out ? html`<div>${out}</div>` : nothing}${inn ? html`<div>${inn}</div>` : nothing}</div>` : nothing}
     </div>`;
   }
 
   private wide(h: HomeAssistant): TemplateResult {
     const c = this.config;
+    const scene = this.scene(h, 'wide');
     const out = this.temp(h, c.outside, C.header.outside);
     const inn = this.temp(h, c.inside, C.header.inside);
     const status = [this.clock(h), c.mood, out, inn].filter(Boolean).join(' · ');
-    return html`<div class="sky wide">
-      ${this.stars(STARS_WIDE)}
-      ${this.weather(weatherKind(h, c.weather))}
+    return html`<div class="sky wide" style="background:${scene.top}">
+      ${this.backdrop('wide', scene)}
       <div class="inner">
-        <div class="titles"><h1>${c.title}</h1><div class="status">${status}</div></div>
+        <div class="titles"><h1>${c.title}</h1><div class="status textplate">${status}</div></div>
         ${c.orbs.length ? html`<div class="orbrow" style="--orbs:${c.orbs.length}">${c.orbs.map((o, i) => this.orbItem(h, o, i))}</div>` : nothing}
       </div>
     </div>`;
@@ -350,10 +344,10 @@ export class CuestArcaneHeader extends ArcaneCard<HeaderConfig> {
     const val = orbValue(h, o);
     return html`<div class="orbitem">
       ${renderOrb(val, o.color, i, 72, { ring: false })}
-      <div><div class="val num" style="color:${orbColorText(o.color)}">${val.text}</div>
+      <div class="textplate"><div class="val num" style="color:${mix(orbColorText(o.color), '#ffffff', 0.4)}">${val.text}</div>
         <div class="what">${val.sublabel ? `${val.label} · ${val.sublabel}` : val.label}</div></div>
     </div>`;
   }
 }
 
-registerCard(TAG, CuestArcaneHeader, { name: 'Cuest header', description: 'Night village header with the clock, mood and optional orbs.' });
+registerCard(TAG, CuestArcaneHeader, { name: 'Cuest header', description: 'Alpine village header that follows the sun and weather, with the clock, mood and optional orbs.' });

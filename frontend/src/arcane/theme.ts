@@ -44,8 +44,6 @@ export const ARCANE = {
   staminaLow: '#FF8A7A',
   staminaOk: '#7FD17E',
   staminaEmpty: '#2C3256',
-  skyTop: '#0F1226',
-  skyBottom: '#232A52',
   litIconBg: '#2A2340',
   litWideBg: '#3A2E25',
   litText: '#FFE7A8',
@@ -56,6 +54,9 @@ export const ARCANE = {
   iconShield: '#7FD17E',
   iconSpark: '#FFE7A8',
   windowDark: '#4A5070',
+  /** Header status, temperatures and orb labels: near-white text on the dark plates. */
+  headerText: '#F1ECF7',
+  headerMuted: '#E6E0EF',
 } as const;
 
 export const FONT_PIXEL = "'Pixelify Sans', ui-monospace, monospace";

@@ -62,3 +62,37 @@ export function vacuumMode(h: HomeAssistant, id: string | undefined): VacuumMode
   const s = stateOf(h, id);
   return (s !== undefined && has(VACUUM, s) ? VACUUM[s] : undefined) ?? 'none';
 }
+
+export interface SkyWeather {
+  cover: number;
+  clouds: number;
+  speed: 1 | 2;
+  mist: 1 | 2;
+  snow: boolean;
+}
+
+const SKY_CLEAR: SkyWeather = { cover: 0, clouds: 0, speed: 1, mist: 1, snow: false };
+
+const sw = (cover: number, clouds: number, speed: 1 | 2 = 1, mist: 1 | 2 = 1, snow = false): SkyWeather => ({ cover, clouds, speed, mist, snow });
+
+const SKY_WEATHER: Record<string, SkyWeather> = {
+  partlycloudy: sw(0.1, 3),
+  windy: sw(0.15, 3, 2),
+  'windy-variant': sw(0.15, 3, 2),
+  cloudy: sw(0.55, 6),
+  exceptional: sw(0.55, 6),
+  fog: sw(0.5, 2, 1, 2),
+  rainy: sw(0.65, 6),
+  hail: sw(0.65, 6),
+  pouring: sw(0.75, 7),
+  snowy: sw(0.45, 5, 1, 1, true),
+  'snowy-rainy': sw(0.55, 6, 1, 1, true),
+  lightning: sw(0.8, 7, 2),
+  'lightning-rainy': sw(0.8, 7, 2),
+};
+
+/** Cloud cover, cloud count, drift speed, mist and snow for the village sky. */
+export function skyWeather(h: HomeAssistant, id: string | undefined): SkyWeather {
+  const s = stateOf(h, id);
+  return { ...(s !== undefined && has(SKY_WEATHER, s) ? SKY_WEATHER[s] : SKY_CLEAR) };
+}

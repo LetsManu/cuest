@@ -4,6 +4,8 @@ import { expectClean, fakeHass, mount, st, text } from './fake-hass';
 import { CuestLaundryCard, leftText, progressSegments } from '../../src/arcane/laundry';
 import '../../src/arcane/laundry';
 import { arcaneBase } from '../../src/arcane/theme';
+import { ARCANE_COPY_DE } from '../../src/arcane/copy-de';
+import { setArcaneLanguage } from '../../src/arcane/copy';
 
 const TAG = 'cuest-laundry-card';
 const PH = 'sensor.washer_status';
@@ -394,5 +396,35 @@ describe('laundry card', () => {
       expect(css).toMatch(/\.main\{[^}]*flex:999 1 250px/);
       expect(css).toMatch(/\.laundry\{[^}]*flex-wrap:wrap/);
     });
+  });
+});
+
+describe('laundry card in German', () => {
+  const WAIT = 'binary_sensor.laundry_waiting';
+  const german = <T extends { locale?: { language: string } }>(h: T, language = 'de-AT'): T => Object.assign(h, { locale: { language } });
+  afterEach(() => setArcaneLanguage('en'));
+
+  it('a German Home Assistant gets the German finish time and minutes left', async () => {
+    const el = await mount(TAG, CFG, german(house('drying', '2026-12-10T10:31:54+00:00', '272')));
+    expect(meta(el)).toBe('fertig um 11:31 · noch 38 Min.');
+    expect(leftText(160)).toBe('2 Std. 40 Min.');
+    expect(leftText(60)).toBe('1 Std.');
+    expectClean(el);
+  });
+
+  it('the waiting button and its label come from the German table; English again when the language changes back', async () => {
+    const h = german(house('power_off'));
+    h.states[WAIT] = st('on');
+    const el = await mount(TAG, { ...CFG, waiting: WAIT }, h);
+    expect(emptyBtn(el)?.textContent?.trim()).toBe(ARCANE_COPY_DE.laundryEmptied);
+    expect(emptyBtn(el)?.getAttribute('aria-label')).toBe(ARCANE_COPY_DE.laundryEmptiedAria);
+    expect(meta(el)).toBe(ARCANE_COPY_DE.laundryWaiting);
+    expect(ARCANE_COPY_DE.laundryEmptied).toBe('Geleert');
+
+    // Same states, only the language changes: the card still re-renders.
+    (el as unknown as { hass: unknown }).hass = { ...h, locale: { language: 'en' } };
+    await done(el);
+    expect(emptyBtn(el)?.textContent?.trim()).toBe('Emptied');
+    expect(meta(el)).toBe('waiting to be emptied');
   });
 });

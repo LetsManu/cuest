@@ -1,5 +1,6 @@
 import type { HassDevice, HassState, HomeAssistant } from '../hass-types';
 import { playersFromSensors } from '../sensors';
+import { langOf } from '../lang';
 import { ARCANE_COPY, fill } from './copy';
 import { domainOf, fmtNumber, num, toCelsius } from './format';
 
@@ -10,7 +11,7 @@ function attr(s: HassState | undefined, key: string): unknown {
 }
 
 function lang(h: HomeAssistant): string {
-  return h.locale?.language ?? 'en';
+  return h.locale?.language ?? h.language ?? 'en';
 }
 
 interface MemoEntry {
@@ -31,7 +32,7 @@ function memo<T>(h: HomeAssistant, name: string, opts: unknown, compute: () => T
     MEMO.set(h.states, byStates);
   }
   const key = `${name}:${JSON.stringify(opts) ?? ''}`;
-  const deps = [h.entities, h.devices, h.areas, h.locale?.language];
+  const deps = [h.entities, h.devices, h.areas, h.locale?.language, h.language];
   const hit = byStates.get(key);
   if (hit && hit.deps.every((d, i) => d === deps[i])) return hit.value as T;
   const value = compute();
@@ -148,8 +149,12 @@ export function wordyModel(model: string | null | undefined): string | null {
   return m.length > 0 && m.length <= 20 && /^\p{L}[\p{L} -]*$/u.test(m) ? m : null;
 }
 
-/** "Thermostat valve" -> "thermostat valves", "Switch" -> "switches", "Battery" -> "batteries"; codes like "TRVZB" keep their case. */
-export function pluralModel(model: string): string {
+/**
+ * "Thermostat valve" -> "thermostat valves", "Switch" -> "switches", "Battery" -> "batteries"; codes like "TRVZB" keep
+ * their case. German copy counts with "{n}×", so German keeps the model as it is.
+ */
+export function pluralModel(model: string, lang = 'en'): string {
+  if (langOf(lang) === 'de') return model.trim();
   const words = model
     .trim()
     .split(/\s+/)
@@ -289,7 +294,7 @@ function findFaults(h: HomeAssistant, opts: { batteryThreshold: number; exclude:
         detail: problemDetail(p, false),
         entityIds: ids,
         short: {
-          title: wordyModel(model) ? fill(C.problemGroupShort, { n: ids.length, models: pluralModel(model) }) : fill(C.problemGroupShortDevices, { n: ids.length }),
+          title: wordyModel(model) ? fill(C.problemGroupShort, { n: ids.length, models: pluralModel(model, l) }) : fill(C.problemGroupShortDevices, { n: ids.length }),
           detail: p || C.problemDetailNoArea,
         },
       }),

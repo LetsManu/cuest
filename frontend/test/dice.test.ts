@@ -211,4 +211,23 @@ describe('Energy dice', () => {
       expect(host.querySelector('svg.die.rolling')).toBeNull();
     });
   });
+
+  it('energy buttons follow the language (they were read once at load before)', async () => {
+    const { render } = await import('lit');
+    const { setStringsLanguage } = await import('../src/strings');
+    const base = { energy: 'low' as const, result: null, busy: false, rolling: false, onEnergy() {}, onRoll() {}, onStart() {}, onBack() {} };
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const labels = () => Array.from(host.querySelectorAll('[data-energy]')).map((b) => b.textContent);
+    try {
+      setStringsLanguage('de');
+      render(diceView(base), host);
+      expect(labels()).toEqual(['Wenig', 'Mittel', 'Viel']);
+      setStringsLanguage('en');
+      render(diceView(base), host);
+      expect(labels()).toEqual(['Low', 'Okay', 'High']);
+    } finally {
+      setStringsLanguage('en');
+    }
+  });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fakeHass, st } from './fake-hass';
+import { setArcaneLanguage } from '../../src/arcane/copy';
 import {
   batteries,
   collectFaults,
@@ -297,6 +298,26 @@ describe('collectFaults short forms for the compact teaser', () => {
     expect(mk('Battery', ['kuche', 'kuche']).short.title).toBe('Check 2 batteries');
     expect(mk('TRVZB', ['kuche', 'kuche']).short.title).toBe('Check 2 TRVZBs');
     expect(mk('Valve', [undefined, undefined]).short).toEqual({ title: 'Check 2 valves', detail: 'Reports a small problem' });
+  });
+
+  it('German: grouped problems count with "{n}×" and keep the model as it is', () => {
+    const states: Record<string, ReturnType<typeof st>> = {};
+    const entities: Record<string, { device_id: string }> = {};
+    const devices: Record<string, { id: string; model: string; area_id: string }> = {};
+    ['wohnzimmer', 'kuche'].forEach((a, i) => {
+      states[`binary_sensor.p${i}`] = st('on', { device_class: 'problem' });
+      entities[`binary_sensor.p${i}`] = { device_id: `d${i}` };
+      devices[`d${i}`] = { id: `d${i}`, model: 'Thermostat', area_id: a };
+    });
+    setArcaneLanguage('de');
+    try {
+      const f = collectFaults(fakeHass({ language: 'de-AT', states, entities, devices, areas: AREAS }), opts).faults[0];
+      expect(f.title).toBe('Prüfe 2 Geräte vom Typ Thermostat');
+      expect(f.detail).toBe('Küche · Wohnzimmer melden ein kleines Problem');
+      expect(f.short.title).toBe('Prüfe 2× Thermostat');
+    } finally {
+      setArcaneLanguage('en');
+    }
   });
 
   it('product-code models fall back to plain words', () => {

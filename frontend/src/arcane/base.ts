@@ -1,6 +1,6 @@
 import { LitElement, html, type TemplateResult } from 'lit';
 import type { HassState, HomeAssistant } from '../hass-types';
-import { ARCANE_COPY, fill } from './copy';
+import { ARCANE_COPY, fill, languageOf, setArcaneLanguage } from './copy';
 import { arcaneBase, ensureFonts } from './theme';
 
 export class ConfigError extends Error {}
@@ -92,6 +92,7 @@ export abstract class ArcaneCard<C> extends LitElement {
   protected config!: C;
   protected _hass?: HomeAssistant;
   private _sig?: string;
+  private _lang?: string;
   abstract readonly tag: string;
 
   protected abstract validate(raw: Raw): C;
@@ -106,10 +107,15 @@ export abstract class ArcaneCard<C> extends LitElement {
   }
 
   set hass(h: HomeAssistant) {
+    // Cuest's own words follow the user's Home Assistant language; the switch happens before any render.
+    const lang = languageOf(h);
+    setArcaneLanguage(lang);
+    const relabel = lang !== this._lang;
+    this._lang = lang;
     this._hass = h;
     if (!this.config) return; // setConfig() resets the signature and requests the first render
     const sig = this.signature(h);
-    if (sig !== this._sig) {
+    if (sig !== this._sig || relabel) {
       this._sig = sig;
       this.requestUpdate();
     }

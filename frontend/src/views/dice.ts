@@ -14,10 +14,11 @@ export interface DiceViewProps {
   onBack(): void;
 }
 
-const LEVELS: { id: Energy; label: string; pips: number }[] = [
-  { id: 'low', label: STRINGS.diceLow, pips: 2 },
-  { id: 'medium', label: STRINGS.diceMedium, pips: 4 },
-  { id: 'high', label: STRINGS.diceHigh, pips: 6 },
+/** Energy levels; `label` is a STRINGS key, read at render so it follows the user's language. */
+const LEVELS: { id: Energy; label: 'diceLow' | 'diceMedium' | 'diceHigh'; pips: number }[] = [
+  { id: 'low', label: 'diceLow', pips: 2 },
+  { id: 'medium', label: 'diceMedium', pips: 4 },
+  { id: 'high', label: 'diceHigh', pips: 6 },
 ];
 const PIP_AT: Record<number, [number, number][]> = {
   2: [[3, 3], [9, 9]],
@@ -68,7 +69,7 @@ export function diceView(p: DiceViewProps): TemplateResult {
   return html`
     <div class="dicehead"><button type="button" class="btn" data-act="dice-back" @click=${p.onBack}>${STRINGS.back}</button><h1>${STRINGS.diceTitle}</h1></div>
     <p class="dicehint">${STRINGS.diceHint}</p>
-    <div class="seg" role="group" aria-label="${STRINGS.diceEnergyLabel}">${LEVELS.map((l) => html`<button type="button" data-energy="${l.id}" aria-pressed="${p.energy === l.id}" @click=${() => p.onEnergy(l.id)}>${l.label}</button>`)}</div>
+    <div class="seg" role="group" aria-label="${STRINGS.diceEnergyLabel}">${LEVELS.map((l) => html`<button type="button" data-energy="${l.id}" aria-pressed="${p.energy === l.id}" @click=${() => p.onEnergy(l.id)}>${STRINGS[l.label]}</button>`)}</div>
     <section class="stage">${dieSvg(pips, p.rolling)}
       <button type="button" class="btn amber rollbtn" data-act="roll" ?disabled=${p.rolling || p.busy} @click=${p.onRoll}>${p.rolling ? STRINGS.diceRolling : r ? STRINGS.diceAnother : STRINGS.diceRoll}</button></section>
     ${item ? html`<article class="result" role="status" aria-label="${STRINGS.diceResultLabel}" data-role="dice-result">

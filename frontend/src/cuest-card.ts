@@ -3,7 +3,8 @@ import type { HassState, HomeAssistant } from './hass-types';
 import { COLORS, FONT_BODY } from './palette';
 import { SPRITE_H, SPRITE_W, spriteShadow, stageForLevel, type Palette } from './sprite';
 import { playersFromSensors, questsSignature } from './sensors';
-import { STRINGS } from './strings';
+import { STRINGS, STRINGS_EN, setStringsLanguage } from './strings';
+import { languageOf } from './lang';
 
 interface TodoItem { uid: string; summary: string; status?: string }
 interface CardPlayer {
@@ -72,6 +73,7 @@ export class CuestCard extends LitElement {
   getCardSize() { return 3 + Math.min(this._items.length, 5); }
 
   set hass(hass: HomeAssistant) {
+    setStringsLanguage(languageOf(hass));
     this._hass = hass;
     const todoId = this._findTodo();
     const todo = todoId ? hass.states[todoId] : undefined;
@@ -169,5 +171,5 @@ if (!customElements.get('cuest-card')) {
   customElements.define('cuest-card', CuestCard);
   const w = window as unknown as { customCards?: unknown[] };
   w.customCards = w.customCards || [];
-  w.customCards.push({ type: 'cuest-card', name: STRINGS.cardName, description: STRINGS.cardDescription });
+  w.customCards.push({ type: 'cuest-card', name: STRINGS_EN.cardName, description: STRINGS_EN.cardDescription });
 }

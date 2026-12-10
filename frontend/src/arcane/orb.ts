@@ -40,7 +40,8 @@ const PRESETS: readonly OrbPreset[] = ['percent', 'ratio', 'online', 'lights', '
 const SHOWS: readonly ('percent' | 'value')[] = ['percent', 'value'];
 const COLORS: readonly OrbColor[] = ['mana', 'health', 'glow'];
 const DEFAULT_COLOR: Record<OrbPreset, OrbColor> = { percent: 'mana', ratio: 'mana', online: 'mana', health: 'health', lights: 'glow' };
-const COLOR_NAME: Record<OrbColor, string> = { mana: C.orb.online.label, health: C.orb.health.label, glow: C.orb.lights.label };
+/** The orb's default name, read from the live copy table each time so it follows the user's language. */
+const colorName = (c: OrbColor): string => ({ mana: C.orb.online.label, health: C.orb.health.label, glow: C.orb.lights.label })[c];
 const COLOR_TEXT: Record<OrbColor, string> = { mana: A.manaFrom, health: A.healthFrom, glow: A.lantern };
 const GRADIENT: Record<OrbColor, [string, string]> = {
   mana: [A.manaFrom, A.manaTo],
@@ -92,7 +93,7 @@ export function missingOrbEntity(h: HomeAssistant, item: OrbItem): string | null
 }
 
 export function orbValue(h: HomeAssistant, item: OrbItem): OrbValue {
-  const name = item.label ?? COLOR_NAME[item.color];
+  const name = item.label ?? colorName(item.color);
   const out = (p: number | null, text: string, sublabel: string, aria: string): OrbValue => ({
     p: p === null ? null : clamp(p),
     text,

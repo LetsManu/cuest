@@ -16,10 +16,10 @@ const EXPIRY_MS = 8000;
 
 export type RuneKind = 'fire' | 'water' | 'arcane';
 const RUNES: readonly RuneKind[] = ['fire', 'water', 'arcane'];
-const PRESET: Record<RuneKind, { arc: string; text: string; ring: string; name: string }> = {
-  fire: { arc: A.ember, text: A.lantern, ring: A.rim, name: C.runeNames.fire },
-  water: { arc: A.manaFrom, text: A.waterText, ring: A.waterRing, name: C.runeNames.water },
-  arcane: { arc: A.arcane, text: A.arcaneText, ring: A.rim, name: C.runeNames.arcane },
+const PRESET: Record<RuneKind, { arc: string; text: string; ring: string }> = {
+  fire: { arc: A.ember, text: A.lantern, ring: A.rim },
+  water: { arc: A.manaFrom, text: A.waterText, ring: A.waterRing },
+  arcane: { arc: A.arcane, text: A.arcaneText, ring: A.rim },
 };
 
 interface RuneConfig {
@@ -49,6 +49,11 @@ export interface RuneView {
   adjust: { target: number; min: number; max: number; step: number } | null;
 }
 
+/** A climate `hvac_action` in the user's language; one the copy table does not know is shown as it comes. */
+const actionText = (action: string): string => {
+  const words: Readonly<Record<string, string>> = C.runeActions;
+  return Object.prototype.hasOwnProperty.call(words, action) ? words[action] : action;
+};
 const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n));
 const frac = (x: number | null, min: number, max: number): number => (x === null || !(max > min) ? 0 : clamp((x - min) / (max - min), 0, 1));
 const unavailable = (s: HassState): boolean => s.state === 'unavailable' || s.state === 'unknown';
@@ -58,7 +63,7 @@ const unitOf = (s: HassState): string => (typeof s.attributes.unit_of_measuremen
 
 function climateView(s: HassState, cfg: RuneConfig, target: number | null): RuneView {
   const rune = cfg.rune ?? 'fire';
-  const rn = PRESET[rune].name;
+  const rn = C.runeNames[rune];
   const a = s.attributes;
   let min = num(a.min_temp) ?? 7;
   let max = num(a.max_temp) ?? 35;
@@ -69,7 +74,7 @@ function climateView(s: HassState, cfg: RuneConfig, target: number | null): Rune
   if (unavailable(s)) return { rune, p: 0, centre: '—', sub: '', label: resting, adjust: null };
   if (s.state === 'off') return { rune, p: 0, centre: fmtTemp(cur), sub: '', label: resting, adjust: null };
   const action = typeof a.hvac_action === 'string' && a.hvac_action ? a.hvac_action : 'idle';
-  const title = fill(C.runeTitle, { Rune: rn, action });
+  const title = fill(C.runeTitle, { Rune: rn, action: actionText(action) });
   const now = fill(C.runeNow, { v: fmtTemp(cur) });
   const tgt = target ?? num(a.temperature);
   if (tgt === null) {
@@ -87,7 +92,7 @@ function climateView(s: HassState, cfg: RuneConfig, target: number | null): Rune
 
 function sensorView(s: HassState, cfg: RuneConfig): RuneView {
   const rune = cfg.rune ?? (s.attributes.device_class === 'humidity' ? 'water' : 'arcane');
-  const rn = PRESET[rune].name;
+  const rn = C.runeNames[rune];
   const fn = typeof s.attributes.friendly_name === 'string' ? s.attributes.friendly_name : '';
   const name = cfg.name ?? fn;
   const min = cfg.min ?? 0;
@@ -335,7 +340,7 @@ export class CuestRuneGauge extends ArcaneCard<RuneConfig> {
     const view = runeView(s, id, this.config, this.shown(s), ctx);
     const pr = PRESET[view.rune];
     const compact = !view.adjust && (this.config.controls === false || !(id.startsWith('climate.') || this.helper));
-    const aria = fill(view.sub ? C.runeAriaSub : C.runeAria, { Rune: pr.name, centre: view.centre, sub: view.sub });
+    const aria = fill(view.sub ? C.runeAriaSub : C.runeAria, { Rune: C.runeNames[view.rune], centre: view.centre, sub: view.sub });
     const dash = `${Number((CIRCUMFERENCE * view.p).toFixed(1))} ${CIRCUMFERENCE}`;
     const y = view.sub ? 58 : 66;
     return html`<div class="panel ${compact ? 'compact' : ''}"><div class="rune ${compact ? 'compact' : ''}">

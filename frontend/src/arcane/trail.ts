@@ -19,7 +19,8 @@ interface TrailConfig {
   entity: string;
   entity2?: string;
   hours: number;
-  title: string;
+  /** Unset: the copy table's title, read at render. */
+  title?: string;
   name?: string;
   name2?: string;
   scale: TrailScale;
@@ -73,7 +74,7 @@ export class CuestTrailCard extends ArcaneCard<TrailConfig> {
     const cfg: TrailConfig = {
       entity,
       hours: v.num(raw, 'hours', TAG, { def: 24, min: 1, max: 168 }),
-      title: v.str(raw, 'title', TAG) ?? C.trailTitle,
+      title: v.str(raw, 'title', TAG),
       scale: v.oneOf(raw, 'scale', TAG, SCALES, 'separate'),
     };
     const entity2 = v.entity(raw, 'entity2', TAG);
@@ -182,7 +183,7 @@ export class CuestTrailCard extends ArcaneCard<TrailConfig> {
       : fill(C.trailAriaEmpty, { name: name1, hours: cfg.hours });
 
     return html`<div class="panel trail">
-      <div class="head"><h2>${cfg.title}</h2><span class="hours">${fill(C.trailHours, { n: cfg.hours })}</span></div>
+      <div class="head"><h2>${cfg.title ?? C.trailTitle}</h2><span class="hours">${fill(C.trailHours, { n: cfg.hours })}</span></div>
       ${geo
         ? html`<div class="plot"><svg class="graph" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${aria}">
             <defs>

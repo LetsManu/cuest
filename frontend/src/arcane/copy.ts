@@ -1,5 +1,10 @@
-/** Every string the Arcane cards show. Kind wording only: no shame words, no emoji. */
-export const ARCANE_COPY = {
+import { deepCopy, fillInPlace, langOf, type Lang } from '../lang';
+import { ARCANE_COPY_DE } from './copy-de';
+
+export { languageOf } from '../lang';
+
+/** Every string the Arcane cards show, in English. Kind wording only: no shame words, no emoji. */
+export const ARCANE_COPY_EN = {
   boardTitle: 'Quest board',
   boardEmpty: 'Everything is well.',
   quickQuests: 'Quick quests',
@@ -111,6 +116,18 @@ export const ARCANE_COPY = {
   runeNames: { fire: 'Fire', water: 'Water', arcane: 'Arcane' },
   runeAria: '{Rune} rune: {centre}',
   runeAriaSub: '{Rune} rune: {centre}, {sub}',
+  /** Climate `hvac_action` values as the rune label says them; an action not listed here is shown as it comes. */
+  runeActions: {
+    heating: 'heating',
+    cooling: 'cooling',
+    drying: 'drying',
+    fan: 'fan',
+    idle: 'idle',
+    off: 'off',
+    resting: 'resting',
+    preheating: 'preheating',
+    defrosting: 'defrosting',
+  },
   runeCooler: 'Cooler',
   runeWarmer: 'Warmer',
   orb: {
@@ -154,6 +171,26 @@ export const ARCANE_COPY = {
   laundryHoursMin: '{h} h {m} min',
   missing: 'Entity not found: {id}',
 } as const;
+
+type Widen<T> = { readonly [K in keyof T]: T[K] extends string ? string : Widen<T[K]> };
+/** The shape of a copy table: the English keys, any text. */
+export type ArcaneCopy = Widen<typeof ARCANE_COPY_EN>;
+
+/**
+ * The live table every Arcane card reads (`const C = ARCANE_COPY`). `setArcaneLanguage` fills it in place, nested
+ * objects included, so module-level aliases stay valid. English until a card receives `hass`.
+ */
+export const ARCANE_COPY: ArcaneCopy = deepCopy(ARCANE_COPY_EN);
+
+let current: Lang = 'en';
+
+/** Switches the live table to German for `de`, `de-AT`, … and to English for anything else. */
+export function setArcaneLanguage(lang: string | undefined): void {
+  const want = langOf(lang);
+  if (want === current) return;
+  current = want;
+  fillInPlace(ARCANE_COPY as unknown as Record<string, unknown>, (want === 'de' ? ARCANE_COPY_DE : ARCANE_COPY_EN) as unknown as Record<string, unknown>);
+}
 
 /** Replaces `{name}` placeholders; unknown placeholders are left as written. */
 export function fill(template: string, vars: Record<string, string | number>): string {

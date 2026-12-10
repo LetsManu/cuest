@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '../src/cuest-card';
 import type { HomeAssistant } from '../src/hass-types';
+import { setStringsLanguage } from '../src/strings';
 
 function fakeHass(over: Partial<HomeAssistant> = {}, items: unknown[] = []): HomeAssistant {
   const attrs = { cuest_player_id: 'p1', ha_person: 'person.ada' };
@@ -38,6 +39,21 @@ async function mount(hass: HomeAssistant) {
 
 describe('cuest-card', () => {
   beforeEach(() => { document.body.innerHTML = ''; });
+
+  it('speaks German when the Home Assistant user does, and English again after', async () => {
+    try {
+      const el = await mount(fakeHass({ locale: { language: 'de' } }));
+      const t = el.shadowRoot.textContent;
+      expect(t).toContain('Stufe 4');
+      expect(t).toContain('15 Gold');
+      expect(t).toContain('Keine offenen Quests');
+      el.hass = fakeHass({ locale: { language: 'en' } });
+      await el.updateComplete;
+      expect(el.shadowRoot.textContent).toContain('No open quests');
+    } finally {
+      setStringsLanguage('en');
+    }
+  });
 
   it('renders player name and level', async () => {
     const el = await mount(fakeHass());

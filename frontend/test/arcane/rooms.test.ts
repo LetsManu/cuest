@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { expectClean, fakeHass, mount, st, text } from './fake-hass';
 import '../../src/arcane/rooms';
+import { setArcaneLanguage } from '../../src/arcane/copy';
 
 const TAG = 'cuest-rooms-card';
 const root = (el: HTMLElement) => el.shadowRoot!;
@@ -48,6 +49,7 @@ const AREAS = ['Wohnzimmer', 'Küche', 'Schlafzimmer', 'Büro'];
 afterEach(() => {
   document.body.innerHTML = '';
   history.replaceState(null, '', '/');
+  setArcaneLanguage('en');
 });
 
 describe('rooms card', () => {
@@ -86,7 +88,7 @@ describe('rooms card', () => {
 
   it('formats the temperature for the viewer language', async () => {
     const el = await mount(TAG, { areas: AREAS }, house('de'));
-    expect(rowTexts(el)[0]).toBe('Wohnzimmer 21,5° 2 lit');
+    expect(rowTexts(el)[0]).toBe('Wohnzimmer 21,5° 2 an');
   });
 
   it('uses the singular for one light and finds areas by id', async () => {

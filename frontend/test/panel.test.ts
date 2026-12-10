@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '../src/cuest-panel';
 import type { HomeAssistant } from '../src/hass-types';
+import { setStringsLanguage } from '../src/strings';
 
 const Q = (id: string, over: Record<string, unknown> = {}) => ({
   id, title: `Quest ${id}`, minutes: 5, xp: 12, gold: 3, status: 'open', createdAt: 't',
@@ -65,6 +66,22 @@ describe('cuest-panel', () => {
     expect(t).toContain('Just 2 minutes');
     expect(t).toContain('2 quests are resting in the Whenever pool');
     expect(el.shadowRoot.querySelectorAll('nav button')).toHaveLength(3);
+  });
+
+  it('speaks German when the Home Assistant user does', async () => {
+    try {
+      const { hass } = fakeHass();
+      const el = await mount(Object.assign(hass, { locale: { language: 'de-AT' } }));
+      const t = text(el);
+      expect(t).toContain('Das Haus braucht dich');
+      expect(t).toContain('Nur 2 Minuten');
+      expect(t).toContain('2 Quests ruhen im Irgendwann-Topf');
+      expect(t).toContain('Stufe 4');
+      expect(t).not.toContain('The house needs you');
+      expect(el.shadowRoot.querySelector('nav')?.getAttribute('aria-label')).toBe('Cuest-Bereiche');
+    } finally {
+      setStringsLanguage('en');
+    }
   });
 
   it('shows All quiet when there is nothing to do', async () => {

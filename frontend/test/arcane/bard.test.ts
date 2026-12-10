@@ -3,7 +3,7 @@ import type { HassState } from '../../src/hass-types';
 import { expectClean, fakeHass, mount, st, text } from './fake-hass';
 import { CuestBardCard, type BardRun, type Speaker } from '../../src/arcane/bard';
 import { parseService } from '../../src/arcane/base';
-import { ARCANE_COPY as C } from '../../src/arcane/copy';
+import { ARCANE_COPY as C, setArcaneLanguage } from '../../src/arcane/copy';
 import '../../src/arcane/bard';
 
 const TAG = 'cuest-bard-card';
@@ -168,6 +168,23 @@ describe('bard config', () => {
 });
 
 describe('idle stage', () => {
+  it('a German Home Assistant: the dozing bard in German, the speaker list labelled in German', async () => {
+    try {
+      const el = await mount(TAG, CFG, Object.assign(house(), { locale: { language: 'de' } }));
+      expect(text(el)).toContain('Barde · Wohnzimmer');
+      expect(text(el)).toContain('Der Barde döst');
+      expect(text(el)).toContain('Wähle eine Schriftrolle.');
+      expect(text(el)).not.toContain('The bard dozes');
+      root(el).querySelector<HTMLButtonElement>('button.chip')!.click();
+      await done(el);
+      expect(root(el).querySelector('.spks')?.getAttribute('aria-label')).toBe('Lautsprecher');
+      expect(root(el).querySelector('.spks button')?.getAttribute('aria-label')).toBe('Soundbar, schläft');
+      expectClean(el);
+    } finally {
+      setArcaneLanguage('en');
+    }
+  });
+
   it('a sleeping speaker: dozing bard, title, pick a scroll, no bar or controls', async () => {
     const el = await mount(TAG, CFG, house());
     expect(stage(el).classList.contains('p-sleep')).toBe(true);

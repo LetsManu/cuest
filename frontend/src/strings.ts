@@ -1,5 +1,8 @@
-/** Player-facing UI text. English first, translation-ready. */
-export const STRINGS = {
+import { deepCopy, fillInPlace, langOf, type Lang } from './lang';
+import { STRINGS_DE } from './strings-de';
+
+/** Player-facing UI text of the Cuest card and panel, in English. */
+export const STRINGS_EN = {
   cardName: 'Cuest',
   cardDescription: 'Your Cuest hero, level and open quests.',
   notReady: 'Cuest is not ready yet. Check that the Cuest integration is set up and connected.',
@@ -175,3 +178,30 @@ export const STRINGS = {
     fountain: 'Little fountain',
   } as Record<string, string>,
 } as const;
+
+type Widen<T> = {
+  readonly [K in keyof T]: T[K] extends string
+    ? string
+    : T[K] extends (...args: never[]) => unknown
+      ? T[K]
+      : T[K] extends readonly unknown[]
+        ? T[K]
+        : T[K] extends object
+          ? Widen<T[K]>
+          : T[K];
+};
+/** The shape of a STRINGS table: the English keys, any text, the same helper functions. */
+export type Strings = Widen<typeof STRINGS_EN>;
+
+/** The live table the card, panel and views read. `setStringsLanguage` fills it in place; English until `hass` arrives. */
+export const STRINGS: Strings = deepCopy(STRINGS_EN);
+
+let current: Lang = 'en';
+
+/** Switches the live table to German for `de`, `de-AT`, … and to English for anything else. */
+export function setStringsLanguage(lang: string | undefined): void {
+  const want = langOf(lang);
+  if (want === current) return;
+  current = want;
+  fillInPlace(STRINGS as unknown as Record<string, unknown>, (want === 'de' ? STRINGS_DE : STRINGS_EN) as unknown as Record<string, unknown>);
+}

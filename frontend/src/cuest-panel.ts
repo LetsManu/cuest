@@ -4,7 +4,8 @@ import type { HomeAssistant } from './hass-types';
 import { COLORS, FONT_BODY, FONT_PIXEL } from './palette';
 import { cuestSignature, playersFromSensors } from './sensors';
 import type { Palette } from './sprite';
-import { STRINGS } from './strings';
+import { STRINGS, setStringsLanguage } from './strings';
+import { languageOf } from './lang';
 import { isSoundOn, playFanfare, setSoundOn, unlock } from './sound';
 import { levelForXp, titleForLevel } from './levels';
 import { diceStyles, diceView } from './views/dice';
@@ -240,6 +241,7 @@ export class CuestPanel extends LitElement {
 
   protected willUpdate(changed: Map<string, unknown>) {
     if (!changed.has('hass') || !this.hass) return;
+    setStringsLanguage(languageOf(this.hass));
     if (this._api) this._api.setHass(this.hass);
     else this._api = new CuestApi(this.hass);
     const sig = cuestSignature(this.hass);

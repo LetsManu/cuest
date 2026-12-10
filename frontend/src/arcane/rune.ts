@@ -4,6 +4,7 @@ import { ArcaneCard, ConfigError, callSafely, registerCard, stubEntity, v } from
 import { ARCANE_COPY, fill } from './copy';
 import { fmtNumber, fmtTemp, num } from './format';
 import { plausibleCelsius } from './house';
+import { localeOf } from '../lang';
 import { ARCANE, FONT_BODY } from './theme';
 
 const C = ARCANE_COPY;
@@ -16,10 +17,10 @@ const EXPIRY_MS = 8000;
 
 export type RuneKind = 'fire' | 'water' | 'arcane';
 const RUNES: readonly RuneKind[] = ['fire', 'water', 'arcane'];
-const PRESET: Record<RuneKind, { arc: string; text: string; ring: string; name: string }> = {
-  fire: { arc: A.ember, text: A.lantern, ring: A.rim, name: C.runeNames.fire },
-  water: { arc: A.manaFrom, text: A.waterText, ring: A.waterRing, name: C.runeNames.water },
-  arcane: { arc: A.arcane, text: A.arcaneText, ring: A.rim, name: C.runeNames.arcane },
+const PRESET: Record<RuneKind, { arc: string; text: string; ring: string }> = {
+  fire: { arc: A.ember, text: A.lantern, ring: A.rim },
+  water: { arc: A.manaFrom, text: A.waterText, ring: A.waterRing },
+  arcane: { arc: A.arcane, text: A.arcaneText, ring: A.rim },
 };
 
 interface RuneConfig {
@@ -49,6 +50,11 @@ export interface RuneView {
   adjust: { target: number; min: number; max: number; step: number } | null;
 }
 
+/** A climate `hvac_action` in the user's language; one the copy table does not know is shown as it comes. */
+const actionText = (action: string): string => {
+  const words: Readonly<Record<string, string>> = C.runeActions;
+  return Object.prototype.hasOwnProperty.call(words, action) ? words[action] : action;
+};
 const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n));
 const frac = (x: number | null, min: number, max: number): number => (x === null || !(max > min) ? 0 : clamp((x - min) / (max - min), 0, 1));
 const unavailable = (s: HassState): boolean => s.state === 'unavailable' || s.state === 'unknown';
@@ -56,9 +62,9 @@ const unavailable = (s: HassState): boolean => s.state === 'unavailable' || s.st
 const honest = (x: number | null, unit: unknown): number | null => (x === null ? null : plausibleCelsius(x, unit) === null ? null : x);
 const unitOf = (s: HassState): string => (typeof s.attributes.unit_of_measurement === 'string' ? s.attributes.unit_of_measurement : '');
 
-function climateView(s: HassState, cfg: RuneConfig, target: number | null): RuneView {
+function climateView(s: HassState, cfg: RuneConfig, target: number | null, lang: string): RuneView {
   const rune = cfg.rune ?? 'fire';
-  const rn = PRESET[rune].name;
+  const rn = C.runeNames[rune];
   const a = s.attributes;
   let min = num(a.min_temp) ?? 7;
   let max = num(a.max_temp) ?? 35;
@@ -67,27 +73,27 @@ function climateView(s: HassState, cfg: RuneConfig, target: number | null): Rune
   const cur = honest(num(a.current_temperature), unitOf(s));
   const resting = fill(C.runeResting, { Rune: rn });
   if (unavailable(s)) return { rune, p: 0, centre: '—', sub: '', label: resting, adjust: null };
-  if (s.state === 'off') return { rune, p: 0, centre: fmtTemp(cur), sub: '', label: resting, adjust: null };
+  if (s.state === 'off') return { rune, p: 0, centre: fmtTemp(cur, lang), sub: '', label: resting, adjust: null };
   const action = typeof a.hvac_action === 'string' && a.hvac_action ? a.hvac_action : 'idle';
-  const title = fill(C.runeTitle, { Rune: rn, action });
-  const now = fill(C.runeNow, { v: fmtTemp(cur) });
+  const title = fill(C.runeTitle, { Rune: rn, action: actionText(action) });
+  const now = fill(C.runeNow, { v: fmtTemp(cur, lang) });
   const tgt = target ?? num(a.temperature);
   if (tgt === null) {
     const lo = num(a.target_temp_low);
     const hi = num(a.target_temp_high);
     if (lo !== null && hi !== null) {
-      return { rune, p: frac(hi, min, max), centre: `${fmtNumber(lo)}–${fmtTemp(hi)}`, sub: now, label: title, adjust: null };
+      return { rune, p: frac(hi, min, max), centre: `${fmtNumber(lo, lang)}–${fmtTemp(hi, lang)}`, sub: now, label: title, adjust: null };
     }
     return { rune, p: 0, centre: '—', sub: now, label: title, adjust: null };
   }
   const p = frac(tgt, min, max);
-  if (!cfg.controls) return { rune, p, centre: fmtTemp(cur), sub: '', label: fill(C.runeTo, { Rune: rn, t: fmtTemp(tgt) }), adjust: null };
-  return { rune, p, centre: fmtTemp(tgt), sub: now, label: title, adjust: { target: tgt, min, max, step } };
+  if (!cfg.controls) return { rune, p, centre: fmtTemp(cur, lang), sub: '', label: fill(C.runeTo, { Rune: rn, t: fmtTemp(tgt, lang) }), adjust: null };
+  return { rune, p, centre: fmtTemp(tgt, lang), sub: now, label: title, adjust: { target: tgt, min, max, step } };
 }
 
-function sensorView(s: HassState, cfg: RuneConfig): RuneView {
+function sensorView(s: HassState, cfg: RuneConfig, lang: string): RuneView {
   const rune = cfg.rune ?? (s.attributes.device_class === 'humidity' ? 'water' : 'arcane');
-  const rn = PRESET[rune].name;
+  const rn = C.runeNames[rune];
   const fn = typeof s.attributes.friendly_name === 'string' ? s.attributes.friendly_name : '';
   const name = cfg.name ?? fn;
   const min = cfg.min ?? 0;
@@ -96,7 +102,7 @@ function sensorView(s: HassState, cfg: RuneConfig): RuneView {
   const temp = s.attributes.device_class === 'temperature' || unitOf(s) === '°C' || unitOf(s) === '°F';
   const x = temp ? honest(raw, unitOf(s)) : raw;
   if (x === null) return { rune, p: 0, centre: '—', sub: '', label: fill(C.runeResting, { Rune: rn }), adjust: null };
-  return { rune, p: frac(x, min, max), centre: `${fmtNumber(x)}${unitOf(s)}`, sub: '', label: fill(C.runeTitle, { Rune: rn, action: name }).replace(/ · $/, ''), adjust: null };
+  return { rune, p: frac(x, min, max), centre: `${fmtNumber(x, lang)}${unitOf(s)}`, sub: '', label: fill(C.runeTitle, { Rune: rn, action: name }).replace(/ · $/, ''), adjust: null };
 }
 
 /** Room readings for a target helper: the thermostat (action, reading) and an optional room sensor. */
@@ -109,7 +115,7 @@ export interface HelperContext {
  * A number helper that holds a room's target (kept on the thermostat by an
  * automation): shown like a thermostat, with the room's reading and action.
  */
-function helperView(s: HassState, cfg: RuneConfig, target: number | null, ctx: HelperContext): RuneView {
+function helperView(s: HassState, cfg: RuneConfig, target: number | null, ctx: HelperContext, lang: string): RuneView {
   const a = s.attributes;
   const c = ctx.climate;
   const cur = ctx.current;
@@ -130,12 +136,12 @@ function helperView(s: HassState, cfg: RuneConfig, target: number | null, ctx: H
       hvac_action: action,
     },
   };
-  return climateView(fake, cfg, target);
+  return climateView(fake, cfg, target, lang);
 }
 
-export function runeView(s: HassState, entity: string, cfg: RuneConfig, target: number | null = null, ctx: HelperContext = {}): RuneView {
-  if (entity.startsWith('input_number.')) return helperView(s, cfg, target, ctx);
-  return entity.startsWith('climate.') ? climateView(s, cfg, target) : sensorView(s, cfg);
+export function runeView(s: HassState, entity: string, cfg: RuneConfig, target: number | null = null, ctx: HelperContext = {}, lang = 'en'): RuneView {
+  if (entity.startsWith('input_number.')) return helperView(s, cfg, target, ctx, lang);
+  return entity.startsWith('climate.') ? climateView(s, cfg, target, lang) : sensorView(s, cfg, lang);
 }
 
 const round4 = (n: number): number => Math.round(n * 10000) / 10000;
@@ -332,10 +338,10 @@ export class CuestRuneGauge extends ArcaneCard<RuneConfig> {
     const ctx: HelperContext = {};
     if (this.config.climate && h.states[this.config.climate]) ctx.climate = h.states[this.config.climate];
     if (this.config.current && h.states[this.config.current]) ctx.current = h.states[this.config.current];
-    const view = runeView(s, id, this.config, this.shown(s), ctx);
+    const view = runeView(s, id, this.config, this.shown(s), ctx, localeOf(h));
     const pr = PRESET[view.rune];
     const compact = !view.adjust && (this.config.controls === false || !(id.startsWith('climate.') || this.helper));
-    const aria = fill(view.sub ? C.runeAriaSub : C.runeAria, { Rune: pr.name, centre: view.centre, sub: view.sub });
+    const aria = fill(view.sub ? C.runeAriaSub : C.runeAria, { Rune: C.runeNames[view.rune], centre: view.centre, sub: view.sub });
     const dash = `${Number((CIRCUMFERENCE * view.p).toFixed(1))} ${CIRCUMFERENCE}`;
     const y = view.sub ? 58 : 66;
     return html`<div class="panel ${compact ? 'compact' : ''}"><div class="rune ${compact ? 'compact' : ''}">

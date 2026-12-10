@@ -261,7 +261,9 @@ class CuestOptionsFlow(OptionsFlow):
                         CONF_NOTIFY_SERVICE, default=current or NO_PHONE
                     ): SelectSelector(
                         SelectSelectorConfig(
-                            options=options, mode=SelectSelectorMode.DROPDOWN
+                            options=options,
+                            mode=SelectSelectorMode.DROPDOWN,
+                            translation_key="phone",
                         )
                     )
                 }

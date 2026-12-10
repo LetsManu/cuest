@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { expectClean, fakeHass, mount, st, text } from './fake-hass';
 import { render } from 'lit';
+import { setArcaneLanguage } from '../../src/arcane/copy';
 import { CuestOrbCard, renderOrb, validateOrb } from '../../src/arcane/orb';
 import '../../src/arcane/orb';
 
@@ -24,6 +25,7 @@ const root = (el: HTMLElement) => el.shadowRoot!;
 
 afterEach(() => {
   document.body.innerHTML = '';
+  setArcaneLanguage('en');
 });
 
 describe('orb presets', () => {

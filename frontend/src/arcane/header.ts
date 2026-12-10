@@ -17,8 +17,9 @@ const u = unsafeCSS;
 const TAG = 'cuest-arcane-header';
 
 interface HeaderConfig {
-  title: string;
-  mood: string;
+  /** Unset: the copy table's title and mood, read at render so they follow the user's language. */
+  title?: string;
+  mood?: string;
   outside?: string;
   inside?: string;
   heating?: string;
@@ -172,8 +173,8 @@ export class CuestArcaneHeader extends ArcaneCard<HeaderConfig> {
     }
     return {
       ...(link ? { link } : {}),
-      title: v.str(raw, 'title', TAG) ?? C.header.title,
-      mood: v.str(raw, 'mood', TAG) ?? C.header.mood,
+      title: v.str(raw, 'title', TAG),
+      mood: v.str(raw, 'mood', TAG),
       outside: v.entity(raw, 'outside', TAG),
       inside: v.entity(raw, 'inside', TAG),
       heating: v.entity(raw, 'heating', TAG),
@@ -260,7 +261,7 @@ export class CuestArcaneHeader extends ArcaneCard<HeaderConfig> {
     const c = this.config;
     const link = c.link;
     return html`<div class="plate heading ${variant}">
-      ${variant === 'title' ? html`<h1>${c.title}</h1>` : html`<h2>${c.title}</h2>`}
+      ${variant === 'title' ? html`<h1>${c.title ?? C.header.title}</h1>` : html`<h2>${c.title ?? C.header.title}</h2>`}
       ${link ? html`<button type="button" class="link" @click=${() => navigate(link.path)}>${link.name}</button>` : nothing}
     </div>`;
   }
@@ -318,7 +319,7 @@ export class CuestArcaneHeader extends ArcaneCard<HeaderConfig> {
     const overlays = svg`${a.chimney && smokeOn(h, c.heating) ? this.smoke(a.chimney) : nothing}${a.door ? this.door(doorMode(h, c.door, Date.now()), a.door, scene.door) : nothing}${a.robot ? this.robot(vacuumMode(h, c.vacuum), a.robot) : nothing}`;
     return html`<div class="sky phone" style="background:${scene.top}">
       ${this.backdrop('phone', scene, overlays)}
-      <div class="titles"><h1>${c.title}</h1><span class="status textplate">${this.clock(h)} · ${c.mood}</span></div>
+      <div class="titles"><h1>${c.title ?? C.header.title}</h1><span class="status textplate">${this.clock(h)} · ${c.mood ?? C.header.mood}</span></div>
       ${out || inn ? html`<div class="temps textplate">${out ? html`<div>${out}</div>` : nothing}${inn ? html`<div>${inn}</div>` : nothing}</div>` : nothing}
     </div>`;
   }
@@ -328,11 +329,11 @@ export class CuestArcaneHeader extends ArcaneCard<HeaderConfig> {
     const scene = this.scene(h, 'wide');
     const out = this.temp(h, c.outside, C.header.outside);
     const inn = this.temp(h, c.inside, C.header.inside);
-    const status = [this.clock(h), c.mood, out, inn].filter(Boolean).join(' · ');
+    const status = [this.clock(h), c.mood ?? C.header.mood, out, inn].filter(Boolean).join(' · ');
     return html`<div class="sky wide" style="background:${scene.top}">
       ${this.backdrop('wide', scene)}
       <div class="inner">
-        <div class="titles"><h1>${c.title}</h1><div class="status textplate">${status}</div></div>
+        <div class="titles"><h1>${c.title ?? C.header.title}</h1><div class="status textplate">${status}</div></div>
         ${c.orbs.length ? html`<div class="orbrow" style="--orbs:${c.orbs.length}">${c.orbs.map((o, i) => this.orbItem(h, o, i))}</div>` : nothing}
       </div>
     </div>`;

@@ -13,7 +13,8 @@ const TAG = 'cuest-stamina-card';
 const SEGMENTS = 5;
 
 interface StaminaConfig {
-  title: string;
+  /** Unset: the copy table's title, read at render. */
+  title?: string;
   entities?: string[];
   exclude: string[];
   limit: number;
@@ -43,7 +44,7 @@ export class CuestStaminaCard extends ArcaneCard<StaminaConfig> {
   protected validate(raw: Record<string, unknown>): StaminaConfig {
     const entities = v.strings(raw, 'entities', TAG);
     return {
-      title: v.str(raw, 'title', TAG) ?? C.staminaTitle,
+      title: v.str(raw, 'title', TAG),
       ...(entities.length ? { entities } : {}),
       exclude: v.strings(raw, 'exclude', TAG),
       limit: v.num(raw, 'limit', TAG, { def: 8, min: 1, max: 100 }),
@@ -68,7 +69,7 @@ export class CuestStaminaCard extends ArcaneCard<StaminaConfig> {
     if (!h || !this.config) return nothing;
     const list = this.model(h);
     return html`<div class="plate stamina">
-      <h2>${this.config.title}</h2>
+      <h2>${this.config.title ?? C.staminaTitle}</h2>
       ${list.length === 0
         ? html`<div class="done">${C.staminaNone}</div>`
         : html`<div class="panel bars">${list.map((b) => this.row(b))}</div>`}

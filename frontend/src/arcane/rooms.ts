@@ -1,4 +1,5 @@
 import { html, nothing, css, unsafeCSS, type TemplateResult } from 'lit';
+import { localeOf } from '../lang';
 import type { HomeAssistant } from '../hass-types';
 import { ArcaneCard, ConfigError, navigate, registerCard, v } from './base';
 import { ARCANE_COPY, fill } from './copy';
@@ -14,7 +15,8 @@ const TAG = 'cuest-rooms-card';
 type AreaConfig = string | { area: string; name?: string; temperature?: string };
 
 interface RoomsConfig {
-  title: string | null;
+  /** null hides the heading; unset is the copy table's title, read at render. */
+  title?: string | null;
   areas?: AreaConfig[];
   path?: string;
   battery_threshold: number;
@@ -50,9 +52,9 @@ export class CuestRoomsCard extends ArcaneCard<RoomsConfig> {
   }
 
   protected validate(raw: Record<string, unknown>): RoomsConfig {
-    let title: string | null = C.roomsTitle;
+    let title: string | null | undefined;
     if (raw.title === null) title = null;
-    else if (raw.title !== undefined && raw.title !== '') title = v.str(raw, 'title', TAG) ?? C.roomsTitle;
+    else if (raw.title !== undefined && raw.title !== '') title = v.str(raw, 'title', TAG);
     const list = v.list(raw, 'areas', TAG);
     const areas = list.map((a): AreaConfig => {
       if (typeof a === 'string') return a;
@@ -67,7 +69,7 @@ export class CuestRoomsCard extends ArcaneCard<RoomsConfig> {
     });
     const path = v.str(raw, 'path', TAG);
     return {
-      title,
+      ...(title !== undefined ? { title } : {}),
       ...(areas.length ? { areas } : {}),
       ...(path ? { path } : {}),
       battery_threshold: v.num(raw, 'battery_threshold', TAG, { def: 20, min: 1, max: 100 }),
@@ -80,7 +82,7 @@ export class CuestRoomsCard extends ArcaneCard<RoomsConfig> {
   }
 
   protected signature(h: HomeAssistant): string {
-    return JSON.stringify([this.rows(h), h.locale?.language]);
+    return JSON.stringify([this.rows(h), localeOf(h)]);
   }
 
   getCardSize(): number {
@@ -91,9 +93,9 @@ export class CuestRoomsCard extends ArcaneCard<RoomsConfig> {
     const h = this._hass;
     if (!h || !this.config) return nothing;
     const rows = this.rows(h);
-    const heading = this.config.title === null ? nothing : html`<h2>${this.config.title}</h2>`;
+    const heading = this.config.title === null ? nothing : html`<h2>${this.config.title ?? C.roomsTitle}</h2>`;
     const inside = this.config.heading === 'inside';
-    const lang = h.locale?.language ?? 'en';
+    const lang = localeOf(h);
     return html`<div class="plate rooms">
       ${inside ? nothing : heading}
       <div class="panel list">

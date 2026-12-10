@@ -32,6 +32,8 @@ export interface HomeAssistant {
   user?: { id: string; is_admin: boolean };
   /** `time_zone`: the user's choice of clock, "local" (browser) or "server" (Home Assistant's own). */
   locale?: { language: string; time_zone?: string };
+  /** The user's language; older frontends have only this, newer ones also `locale.language`. */
+  language?: string;
   config?: { time_zone?: string };
   /** Home Assistant's translated text for an entity's state (frontend 2024.4 and later). */
   formatEntityState?(stateObj: HassState, state?: string): string;

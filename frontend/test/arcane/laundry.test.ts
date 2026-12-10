@@ -44,10 +44,13 @@ afterEach(() => {
 });
 
 describe('time helpers', () => {
-  it('leftText reads minutes, hours, or both', () => {
+  it('leftText reads minutes, hours, or both, rounded up and never 0 min', () => {
     expect(leftText(38)).toBe('38 min');
     expect(leftText(160)).toBe('2 h 40 min');
     expect(leftText(60)).toBe('1 h');
+    expect(leftText(0.2)).toBe('1 min');
+    expect(leftText(0)).toBe('1 min');
+    expect(leftText(59.1)).toBe('1 h');
   });
 
   it('progressSegments fills 12 segments, clamped; null without valid numbers', () => {
@@ -66,7 +69,7 @@ describe('laundry card', () => {
     const el = await mount(TAG, CFG, house('drying', '2026-12-10T10:31:54+00:00', '272'));
     expect(text(el)).toContain('Waschmaschine');
     expect(text(el)).toContain('Fmt drying');
-    expect(meta(el)).toBe('done at 11:31 · 38 min left');
+    expect(meta(el)).toBe('done at 11:31 · 39 min left');
     expect(card(el).classList.contains('active')).toBe(true);
     expect(sprite(el).classList.contains('p-dry')).toBe(true);
     expect(segs(el)).toHaveLength(12);
@@ -126,9 +129,25 @@ describe('laundry card', () => {
     expectClean(el);
   });
 
+  it('the last minute reads 1 min left, never 0', async () => {
+    const el = await mount(TAG, CFG, house('drying', '2026-12-10T09:53:30Z', '272'));
+    expect(meta(el)).toBe('done at 10:53 · 1 min left');
+    expect(segs(el).filter((s) => s.classList.contains('on'))).toHaveLength(12);
+  });
+
+  it('the meta line may wrap after a "·", never inside a clause or a time', async () => {
+    const el = await mount(TAG, CFG, house('running', '2026-12-10T12:33:00Z', '272'));
+    expect(meta(el)).toBe('done at 13:33 · 2 h 40 min left');
+    expect(Array.from(root(el).querySelectorAll('.meta .nw')).map((n) => n.textContent)).toEqual(['done at 13:33', '2 h 40 min left']);
+    const css = CuestLaundryCard.styles.map((s) => (s as { cssText: string }).cssText).join('\n');
+    expect(css).toMatch(/\.nw\{white-space:nowrap\}/);
+    expect(css).not.toMatch(/\.meta\{[^}]*(nowrap|ellipsis)/);
+    expect(card(el).getAttribute('aria-label')).toBe('Waschmaschine, Fmt running, done at 13:33 · 2 h 40 min left');
+  });
+
   it('total unknown: time shown, no bar', async () => {
     const el = await mount(TAG, CFG, house('drying', '2026-12-10T10:31:54+00:00', 'unknown'));
-    expect(meta(el)).toBe('done at 11:31 · 38 min left');
+    expect(meta(el)).toBe('done at 11:31 · 39 min left');
     expect(bar(el)).toBeNull();
   });
 
@@ -170,10 +189,10 @@ describe('laundry card', () => {
   it('ticks every minute without a new hass and stops when removed', async () => {
     const before = vi.getTimerCount();
     const el = await mount(TAG, CFG, house('drying', '2026-12-10T10:31:54+00:00', '272'));
-    expect(meta(el)).toBe('done at 11:31 · 38 min left');
+    expect(meta(el)).toBe('done at 11:31 · 39 min left');
     vi.advanceTimersByTime(60_000);
     await done(el);
-    expect(meta(el)).toBe('done at 11:31 · 37 min left');
+    expect(meta(el)).toBe('done at 11:31 · 38 min left');
     el.remove();
     expect(vi.getTimerCount()).toBe(before);
   });

@@ -41,7 +41,7 @@ Active phases (`weigh`, `wash`, `spin`, `dry`, `cool`) give the card the gold bo
 
 ## Card content
 
-- Machine sprite at about 112 px, left.
+- Machine sprite at 102 px (exactly 3 px per art pixel), left.
 - Name (config `name`, else the entity's friendly name).
 - Phase name: HA's own translated state of the phase entity (`hass.formatEntityState`), so it follows HA's language; raw state as fallback. Coloured per phase.
 - Meta line, English like the other Arcane cards, times in HA's time zone and locale:

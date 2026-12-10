@@ -441,7 +441,7 @@ drying, cooling down, paused, done (door open), error or off. Next to it are the
 name, the phase in Home Assistant's own words (so it follows your language), a
 line with the finish time and a 12-segment progress bar. Active phases light
 the gold border; done turns the card green, error gives it a coral border. Tap
-or press Enter to open the more-info dialog of `entity`. The line and the bar
+or press Enter or Space to open the more-info dialog of `entity`. The line and the bar
 update every minute; times use Home Assistant's time zone. Motion stops when
 the device asks for reduced motion; the picture stays.
 

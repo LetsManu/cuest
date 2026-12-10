@@ -43,11 +43,12 @@ interface Model {
   segments: number | null;
 }
 
-/** "38 min", "2 h 40 min", "1 h". */
+/** "38 min", "2 h 40 min", "1 h"; whole minutes rounded up, never below 1. */
 export function leftText(minutes: number): string {
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  if (h === 0) return fill(C.laundryMin, { n: minutes });
+  const n = Math.max(1, Math.ceil(minutes));
+  const h = Math.floor(n / 60);
+  const m = n % 60;
+  if (h === 0) return fill(C.laundryMin, { n });
   return m === 0 ? fill(C.laundryHours, { h }) : fill(C.laundryHoursMin, { h, m });
 }
 
@@ -67,6 +68,13 @@ function hhmm(t: number, h: HomeAssistant): string {
     return new Intl.DateTimeFormat(lang, opts).format(t);
   }
 }
+
+/** Separator between the clauses of the laundry copy ("done at 11:31 · 38 min left"). */
+const SEP = ' · ';
+
+/** Each clause in a span that does not wrap: a narrow card breaks the line after a "·", never inside a time. */
+const clauses = (meta: string): TemplateResult[] =>
+  meta.split(SEP).map((part, i) => html`${i ? SEP : ''}<span class="nw">${part}</span>`);
 
 function readPhases(x: unknown): Record<string, Phase> {
   if (x === undefined || x === null) return {};
@@ -90,11 +98,12 @@ export class CuestLaundryCard extends ArcaneCard<LaundryConfig> {
       .laundry.active{border-color:${u(A.gold)}}
       .laundry.well{border-color:${u(A.wellDoneBorder)};background:${u(A.wellDoneBg)}}
       .laundry.error{border-color:${u(A.staminaLow)}}
-      .machine{flex:none;width:112px;height:112px;overflow:visible}
+      .machine{flex:none;width:102px;height:102px;overflow:visible}
       .txt{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
       .name{font-weight:700;font-size:15px;overflow-wrap:anywhere}
       .phase{font:700 20px/1.1 ${u(FONT_PIXEL)}}
-      .meta{font-size:13px;color:${u(A.muted)};white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .meta{font-size:13px;color:${u(A.muted)}}
+      .nw{white-space:nowrap}
       .well .name,.well .meta{color:${u(A.wellDoneText)}}
       .bar{display:flex;gap:2px;margin-top:4px}
       .seg{flex:1;height:6px;background:${u(A.track)}}
@@ -146,11 +155,12 @@ export class CuestLaundryCard extends ArcaneCard<LaundryConfig> {
     this._tick = undefined;
   }
 
-  /** The finish time when it is a valid timestamp that has not passed, else null. */
-  private finishAt(h: HomeAssistant): number | null {
+  /** The finish time and whole minutes left (rounded up) when it is a valid timestamp that has not passed, else null. */
+  private finish(h: HomeAssistant): { at: number; left: number } | null {
     const id = this.config.finish;
-    const t = id ? Date.parse(h.states[id]?.state ?? '') : NaN;
-    return Number.isFinite(t) && t >= Date.now() ? t : null;
+    const at = id ? Date.parse(h.states[id]?.state ?? '') : NaN;
+    const now = Date.now();
+    return Number.isFinite(at) && at >= now ? { at, left: Math.ceil((at - now) / MINUTE) } : null;
   }
 
   private model(h: HomeAssistant, s: HassState): Model {
@@ -159,22 +169,21 @@ export class CuestLaundryCard extends ArcaneCard<LaundryConfig> {
     const friendly = s.attributes.friendly_name;
     const name = c.name ?? (typeof friendly === 'string' && friendly ? friendly : c.entity.slice(c.entity.indexOf('.') + 1));
     const label = h.formatEntityState?.(s) ?? s.state;
-    const finish = this.finishAt(h);
-    const left = finish === null ? null : Math.floor((finish - Date.now()) / MINUTE);
+    const finish = this.finish(h);
     let meta: string | null = null;
     if (phase === 'done') {
       const t = Date.parse(s.last_changed);
       if (Number.isFinite(t)) meta = fill(C.laundryFinished, { time: hhmm(t, h) });
     } else if (phase === 'error') meta = C.laundryError;
     else if (phase === 'pause') {
-      if (left !== null) meta = fill(C.laundryPaused, { left: leftText(left) });
+      if (finish) meta = fill(C.laundryPaused, { left: leftText(finish.left) });
     } else if (ACTIVE.has(phase)) {
-      if (finish !== null && left !== null) meta = fill(C.laundryDoneAt, { time: hhmm(finish, h), left: leftText(left) });
+      if (finish) meta = fill(C.laundryDoneAt, { time: hhmm(finish.at, h), left: leftText(finish.left) });
       else if (phase === 'weigh') meta = C.laundryWorking;
     }
     const timed = ACTIVE.has(phase) || phase === 'pause';
     const total = c.total ? num(h.states[c.total]?.state) : null;
-    return { phase, name, label, meta, segments: timed ? progressSegments(left, total) : null };
+    return { phase, name, label, meta, segments: timed ? progressSegments(finish?.left ?? null, total) : null };
   }
 
   private sprite(phase: Phase): string {
@@ -207,7 +216,7 @@ export class CuestLaundryCard extends ArcaneCard<LaundryConfig> {
       <div class="txt">
         <span class="name">${m.name}</span>
         <span class="phase" style="color:${color}">${m.label}</span>
-        ${m.meta ? html`<span class="meta">${m.meta}</span>` : nothing}
+        ${m.meta ? html`<span class="meta">${clauses(m.meta)}</span>` : nothing}
         ${filled === null
           ? nothing
           : html`<span class="bar" style="color:${color}" aria-hidden="true">${Array.from({ length: SEGMENTS }, (_, i) => html`<i class=${i < filled ? 'seg on' : 'seg'}></i>`)}</span>`}

@@ -1,7 +1,7 @@
 import { html, nothing, css, unsafeCSS, type TemplateResult } from 'lit';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import type { HassState, HomeAssistant } from '../hass-types';
-import { ArcaneCard, ConfigError, fireMoreInfo, isObject, registerCard, stubEntity, v } from './base';
+import { ArcaneCard, ConfigError, callSafely, fireMoreInfo, isObject, registerCard, stubEntity, v } from './base';
 import { ARCANE_COPY, fill } from './copy';
 import { clockZone, domainOf, num } from './format';
 import { ACTIVE, DEFAULT_PHASES, LAUNDRY_CSS, PHASES, laundrySprite, phaseOf, type Phase } from './laundry-sprite';
@@ -32,6 +32,10 @@ interface LaundryConfig {
   name?: string;
   finish?: string;
   total?: string;
+  /** On while the laundry waits to be emptied: the card glows and shows the Emptied button. */
+  waiting?: string;
+  /** Dedupe key of the Cuest quest the Emptied button completes; `*` at the end matches a prefix. */
+  quest_key?: string;
   phases: Record<string, Phase>;
 }
 
@@ -41,6 +45,7 @@ interface Model {
   label: string;
   meta: string | null;
   segments: number | null;
+  waiting: boolean;
 }
 
 /** "38 min", "2 h 40 min", "1 h"; whole minutes rounded up, never below 1. */
@@ -112,9 +117,18 @@ export class CuestLaundryCard extends ArcaneCard<LaundryConfig> {
   static styles = [
     ...ArcaneCard.styles,
     css`
-      .laundry{display:flex;gap:14px;align-items:center;box-sizing:border-box;background:${u(A.panel)};border:2px solid ${u(A.panelBorder)};border-radius:14px;padding:12px 16px 12px 10px;color:${u(A.text)};cursor:pointer;-webkit-tap-highlight-color:transparent}
-      .laundry:focus-visible{outline:2px solid ${u(A.goldText)};outline-offset:2px}
+      :host{display:block;container:laundry/inline-size}
+      .laundry{display:flex;gap:10px 14px;align-items:center;box-sizing:border-box;background:${u(A.panel)};border:2px solid ${u(A.panelBorder)};border-radius:14px;padding:12px 16px 12px 10px;color:${u(A.text)}}
+      .main{display:flex;gap:14px;align-items:center;flex:1;min-width:0;border-radius:10px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+      .main:focus-visible{outline:2px solid ${u(A.goldText)};outline-offset:2px}
       .laundry.active{border-color:${u(A.gold)}}
+      .laundry.waiting{border-color:${u(A.gold)};animation:glow 3s ease-in-out infinite}
+      .empty{flex:none;min-height:44px;padding:0 14px;border:2px solid ${u(A.parchmentBorder)};border-radius:8px;background:${u(A.parchment)};color:${u(A.ink)};box-shadow:0 2px 0 ${u(A.parchmentShadow)};font:700 14px/1 ${u(FONT_PIXEL)};cursor:pointer;touch-action:manipulation}
+      .empty:active{transform:translateY(2px);box-shadow:none}
+      .empty:focus-visible{outline:2px solid ${u(A.goldText)};outline-offset:2px}
+      .empty[aria-disabled='true']{opacity:.5;cursor:progress}
+      @container laundry (max-width: 300px){.laundry,.main{flex-direction:column;align-items:flex-start}.laundry{align-items:stretch}}
+      @media (prefers-reduced-motion: reduce){.laundry.waiting{animation:none}}
       .laundry.well{border-color:${u(A.wellDoneBorder)};background:${u(A.wellDoneBg)}}
       .laundry.error{border-color:${u(A.staminaLow)}}
       .machine{flex:none;width:102px;height:102px;overflow:visible}
@@ -134,6 +148,8 @@ export class CuestLaundryCard extends ArcaneCard<LaundryConfig> {
   private _tick?: ReturnType<typeof setInterval>;
   /** The sprite string for the current phase; a new one restarts its animations, so it is built once per phase. */
   private _sprite?: { phase: Phase; svg: string };
+  /** True while an Emptied call is on its way; further taps are ignored. */
+  private _busy = false;
 
   static getStubConfig(h?: HomeAssistant): object {
     const washer = (id: string, s: HassState) => domainOf(id) === 'sensor' && Object.prototype.hasOwnProperty.call(DEFAULT_PHASES, s.state);
@@ -148,6 +164,10 @@ export class CuestLaundryCard extends ArcaneCard<LaundryConfig> {
     if (finish) cfg.finish = finish;
     const total = v.entity(raw, 'total', TAG);
     if (total) cfg.total = total;
+    const waiting = v.entity(raw, 'waiting', TAG);
+    if (waiting) cfg.waiting = waiting;
+    const key = v.str(raw, 'quest_key', TAG);
+    if (key) cfg.quest_key = key;
     return cfg;
   }
 
@@ -155,7 +175,7 @@ export class CuestLaundryCard extends ArcaneCard<LaundryConfig> {
     const c = this.config;
     const s = h.states[c.entity];
     const other = (id?: string) => (id ? [h.states[id]?.state ?? null, h.states[id]?.last_changed ?? null, h.states[id]?.attributes.unit_of_measurement ?? null] : null);
-    return JSON.stringify([s?.state ?? null, s?.last_changed ?? null, s?.attributes.friendly_name ?? null, other(c.finish), other(c.total), h.locale?.language ?? null, Math.floor(Date.now() / MINUTE)]);
+    return JSON.stringify([s?.state ?? null, s?.last_changed ?? null, s?.attributes.friendly_name ?? null, other(c.finish), other(c.total), c.waiting ? h.states[c.waiting]?.state ?? null : null, h.locale?.language ?? null, Math.floor(Date.now() / MINUTE)]);
   }
 
   connectedCallback(): void {
@@ -215,8 +235,10 @@ export class CuestLaundryCard extends ArcaneCard<LaundryConfig> {
         meta = fill(C.laundryDoneAt, { time: hhmm(ahead, h), left: leftText(left) });
       } else if (phase === 'weigh') meta = C.laundryWorking;
     }
+    const waiting = !!c.waiting && h.states[c.waiting]?.state === 'on';
+    if (waiting && meta === null) meta = C.laundryWaiting;
     const total = c.total ? minutesOf(h.states[c.total]) : null;
-    return { phase, name, label, meta, segments: progressSegments(left, total) };
+    return { phase, name, label, meta, segments: progressSegments(left, total), waiting };
   }
 
   private sprite(phase: Phase): string {
@@ -234,6 +256,19 @@ export class CuestLaundryCard extends ArcaneCard<LaundryConfig> {
     this.open();
   }
 
+  /** Completes the laundry quest; Cuest credits whoever is signed in. The waiting sensor then turns off. */
+  private emptied(): void {
+    const h = this._hass;
+    if (!h || this._busy) return;
+    const key = this.config.quest_key ?? `laundry:${this.config.entity}:*`;
+    this._busy = true;
+    this.requestUpdate();
+    void callSafely(() => h.callService('cuest', 'complete_quest', { dedupe_key: key })).then(() => {
+      this._busy = false;
+      this.requestUpdate();
+    });
+  }
+
   protected render(): TemplateResult | typeof nothing {
     const h = this._hass;
     if (!h || !this.config) return nothing;
@@ -243,7 +278,8 @@ export class CuestLaundryCard extends ArcaneCard<LaundryConfig> {
     const tone = ACTIVE.has(m.phase) ? 'active' : m.phase === 'done' ? 'well' : m.phase === 'error' ? 'error' : '';
     const color = PHASE_COLOR[m.phase];
     const filled = m.segments;
-    return html`<div class="laundry ${tone}" role="button" tabindex="0" aria-label="${[m.name, m.label, m.meta].filter(Boolean).join(', ')}"
+    return html`<div class="laundry ${tone}${m.waiting ? ' waiting' : ''}">
+      <div class="main" role="button" tabindex="0" aria-label="${[m.name, m.label, m.meta].filter(Boolean).join(', ')}"
         @click=${() => this.open()} @keydown=${(e: KeyboardEvent) => this.key(e)}>
       ${unsafeHTML(this.sprite(m.phase))}
       <div class="txt">
@@ -254,6 +290,10 @@ export class CuestLaundryCard extends ArcaneCard<LaundryConfig> {
           ? nothing
           : html`<span class="bar" style="color:${color}" aria-hidden="true">${Array.from({ length: SEGMENTS }, (_, i) => html`<i class=${i < filled ? 'seg on' : 'seg'}></i>`)}</span>`}
       </div>
+      </div>
+      ${m.waiting
+        ? html`<button type="button" class="empty" aria-label="${C.laundryEmptiedAria}" aria-disabled="${this._busy ? 'true' : 'false'}" @click=${() => this.emptied()}>${C.laundryEmptied}</button>`
+        : nothing}
     </div>`;
   }
 }

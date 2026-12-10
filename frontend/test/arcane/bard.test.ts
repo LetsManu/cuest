@@ -91,6 +91,8 @@ beforeEach(() => {
 afterEach(() => {
   document.body.innerHTML = '';
   vi.useRealTimers();
+  vi.restoreAllMocks();
+  localStorage.clear();
 });
 
 describe('parseService', () => {
@@ -580,5 +582,464 @@ describe('look', () => {
     const h = fakeHass({ states: { 'light.a': st('on'), 'media_player.tv': st('off') } });
     expect(CuestBardCard.getStubConfig(h)).toEqual({ entity: 'media_player.tv' });
     expect(CuestBardCard.getStubConfig()).toEqual({ entity: 'media_player.living_room' });
+  });
+});
+
+const FAVS = [
+  { name: '80s', media_id: 'library://playlist/1' },
+  { name: 'Abend', media_id: 'library://playlist/2' },
+  { name: 'Bangers Only', media_id: 'library://playlist/7' },
+];
+const scrolls = (el: HTMLElement) => Array.from(root(el).querySelectorAll<HTMLButtonElement>('.shelf .scroll'));
+const names = (el: HTMLElement) => scrolls(el).map((s) => s.textContent!.trim());
+const scroll = (el: HTMLElement, name: string) => scrolls(el).find((s) => s.textContent!.trim() === name)!;
+const chip = (el: HTMLElement) => root(el).querySelector<HTMLButtonElement>('button.chip')!;
+const picks = (el: HTMLElement) => Array.from(root(el).querySelectorAll<HTMLButtonElement>('.spks button'));
+const card = (el: HTMLElement) => root(el).querySelector('.bard')!;
+/** A failed-run action button by its visible words. */
+const act = (el: HTMLElement, words: string) =>
+  Array.from(root(el).querySelectorAll<HTMLButtonElement>('.act button')).find((b) => b.textContent!.trim() === words) ?? null;
+const STORE = `cuest-bard-speaker:${SB}`;
+
+describe('scroll shelf', () => {
+  it('favourites from the sensor become sealed scrolls in order; a tap plays one on the selected speaker', async () => {
+    const h = house(asleep(), sensor('idle', { playlists: FAVS }));
+    const el = await mount(TAG, CFG, h);
+    expect(names(el)).toEqual(['80s', 'Abend', 'Bangers Only']);
+    for (const s of scrolls(el)) {
+      expect(s.tagName).toBe('BUTTON');
+      expect(s.querySelector('.seal')).not.toBeNull();
+    }
+    scroll(el, 'Abend').click();
+    expect(h.callService).toHaveBeenLastCalledWith('cuest', 'bard_play', {
+      player: SB,
+      media_id: 'library://playlist/2',
+      media_type: 'playlist',
+      media_name: 'Abend',
+    });
+    expectClean(el);
+  });
+
+  it('passes the wake entities of the selected speaker', async () => {
+    const h = house(asleep(), sensor('idle', { playlists: FAVS }));
+    const el = await mount<Card>(TAG, CFG, h);
+    el._speaker = 1;
+    el.requestUpdate();
+    await done(el);
+    scroll(el, '80s').click();
+    expect(h.callService).toHaveBeenLastCalledWith('cuest', 'bard_play', {
+      player: TV,
+      wake: [TV_WAKE],
+      media_id: 'library://playlist/1',
+      media_type: 'playlist',
+      media_name: '80s',
+    });
+  });
+
+  it('a hand-made playlist list wins over the favourites', async () => {
+    const el = await mount(TAG, { ...CFG, playlists: [{ name: 'Jazz', media_id: 'jazz' }] }, house(asleep(), sensor('idle', { playlists: FAVS })));
+    expect(names(el)).toEqual(['Jazz']);
+  });
+
+  it('skips malformed favourites', async () => {
+    const bad = [null, 'x', { name: 'No id' }, { media_id: 'no-name' }, { name: ' ', media_id: 'blank' }, FAVS[0]];
+    const el = await mount(TAG, CFG, house(asleep(), sensor('idle', { playlists: bad })));
+    expect(names(el)).toEqual(['80s']);
+    expectClean(el);
+  });
+
+  it('the playing scroll is outlined: by the player\'s playlist name', async () => {
+    const el = await mount(TAG, CFG, house(player(), sensor('idle', { playlists: FAVS, player: TV })));
+    expect(scrolls(el).map((s) => s.classList.contains('on'))).toEqual([false, true, false]);
+  });
+
+  it('the playing scroll is outlined: by the media id of this speaker\'s live run', async () => {
+    const waking = await mount(TAG, CFG, house(asleep(), sensor('waiting', { playlists: FAVS })));
+    expect(scrolls(waking).map((s) => s.classList.contains('on'))).toEqual([false, false, true]);
+    const playing = await mount(TAG, CFG, house(player({ media_playlist: undefined }), sensor('playing', { playlists: FAVS })));
+    expect(scroll(playing, 'Bangers Only').classList.contains('on')).toBe(true);
+    const failed = await mount(TAG, CFG, house(player(), sensor('failed', { playlists: FAVS, error: 'timeout' })));
+    expect(scrolls(failed).map((s) => s.classList.contains('on'))).toEqual([false, true, false]);
+    const other = await mount(TAG, CFG, house(asleep(), sensor('waiting', { playlists: FAVS, player: TV })));
+    expect(scrolls(other).some((s) => s.classList.contains('on'))).toBe(false);
+  });
+
+  it('no playlists and no sources: one parchment note; a missing sensor too, without a crash', async () => {
+    const empty = await mount(TAG, CFG, house(asleep(), sensor('idle', { playlists: [] })));
+    expect(scrolls(empty)).toHaveLength(0);
+    expect(root(empty).querySelector('.parch')!.textContent!.trim()).toBe('Mark playlists as favourites in Music Assistant');
+    const none = await mount(TAG, CFG, house(asleep()));
+    expect(text(none)).toContain('Mark playlists as favourites in Music Assistant');
+    expectClean(none);
+    const listless = await mount(TAG, CFG, house(asleep(), sensor('idle', { playlists: 'garbage' })));
+    expect(text(listless)).toContain('Mark playlists as favourites in Music Assistant');
+  });
+
+  it('old sources come after the playlists, without a seal, and call their own service', async () => {
+    const h = house(asleep(), sensor('idle', { playlists: FAVS.slice(0, 1) }));
+    const el = await mount(TAG, { ...CFG, sources: [{ name: 'Radio', service: 'script.turn_on', data: { entity_id: 'script.radio' } }] }, h);
+    expect(names(el)).toEqual(['80s', 'Radio']);
+    const radio = scroll(el, 'Radio');
+    expect(radio.classList.contains('src')).toBe(true);
+    expect(radio.querySelector('.seal')).toBeNull();
+    radio.click();
+    expect(h.callService).toHaveBeenLastCalledWith('script', 'turn_on', { entity_id: 'script.radio' });
+    const only = await mount(TAG, { entity: SB, sources: [{ name: 'Radio', service: 'script.radio' }] }, house());
+    expect(names(only)).toEqual(['Radio']);
+    expect(root(only).querySelector('.parch')).toBeNull();
+  });
+
+  it('a double tap on a scroll sends one call and marks the scroll busy until it returns', async () => {
+    const d = deferred();
+    const h = house(asleep(), sensor('idle', { playlists: FAVS }));
+    h.callService.mockImplementationOnce(() => d.promise);
+    const el = await mount(TAG, CFG, h);
+    scroll(el, 'Abend').click();
+    scroll(el, 'Abend').click();
+    expect(h.callService).toHaveBeenCalledTimes(1);
+    await done(el);
+    expect(scroll(el, 'Abend').getAttribute('aria-disabled')).toBe('true');
+    expect(scroll(el, '80s').hasAttribute('aria-disabled')).toBe(false);
+    d.resolve();
+    await flush();
+    await done(el);
+    expect(scroll(el, 'Abend').hasAttribute('aria-disabled')).toBe(false);
+    scroll(el, 'Abend').click();
+    expect(h.callService).toHaveBeenCalledTimes(2);
+  });
+
+  it('a failed play says so kindly in a status line', async () => {
+    const h = house(asleep(), sensor('idle', { playlists: FAVS }));
+    h.callService.mockRejectedValueOnce(new Error('nope'));
+    const el = await mount(TAG, CFG, h);
+    scroll(el, '80s').click();
+    await flush();
+    await done(el);
+    expect(root(el).querySelector('[role="status"]')!.textContent).toContain(C.bardFailed);
+  });
+
+  it('scrolls are big enough to tap and the shelf scrolls sideways', () => {
+    expect(css()).toMatch(/\.shelf\{[^}]*overflow-x:auto/);
+    expect(css()).toMatch(/\.scroll\{[^}]*min-height:(4[4-9]|[5-9]\d)px/);
+    expect(css()).toMatch(/\.scroll\{[^}]*width:(4[4-9]|[5-9]\d|1\d\d)px/);
+    expect(css()).toMatch(/\.scroll\.on\{[^}]*outline/);
+  });
+});
+
+describe('speaker chip', () => {
+  it('shows the selected speaker with an awake dot and opens the list of speakers', async () => {
+    const el = await mount(TAG, CFG, house(player()));
+    expect(chip(el).textContent).toContain('Soundbar');
+    expect(chip(el).querySelector('i')!.classList.contains('awake')).toBe(true);
+    expect(chip(el).getAttribute('aria-expanded')).toBe('false');
+    expect(picks(el)).toHaveLength(0);
+    chip(el).click();
+    await done(el);
+    expect(chip(el).getAttribute('aria-expanded')).toBe('true');
+    expect(picks(el).map((b) => b.getAttribute('aria-label'))).toEqual(['Soundbar, awake', 'Samsung TV, asleep']);
+    expect(picks(el).map((b) => b.textContent!.trim())).toEqual(['Soundbar', 'Samsung TV']);
+    expect(root(el).querySelector('.spks')!.getAttribute('aria-label')).toBe('Speakers');
+    chip(el).click();
+    await done(el);
+    expect(picks(el)).toHaveLength(0);
+    expectClean(el);
+  });
+
+  it('an asleep speaker has a grey dot', async () => {
+    const el = await mount(TAG, CFG, house());
+    expect(chip(el).querySelector('i')!.classList.contains('awake')).toBe(false);
+  });
+
+  it('picking another speaker while music plays moves the queue there', async () => {
+    const h = house(player());
+    const el = await mount<Card>(TAG, CFG, h);
+    chip(el).click();
+    await done(el);
+    picks(el)[1].click();
+    expect(h.callService).toHaveBeenLastCalledWith('cuest', 'bard_play', { player: TV, wake: [TV_WAKE], transfer_from: SB, media_name: 'Abend' });
+    expect(el._speaker).toBe(1);
+    await done(el);
+    expect(picks(el)).toHaveLength(0);
+    expect(localStorage.getItem(STORE)).toBe(TV);
+  });
+
+  it('picking while idle only selects and remembers the speaker', async () => {
+    const h = house();
+    const el = await mount<Card>(TAG, CFG, h);
+    chip(el).click();
+    await done(el);
+    picks(el)[1].click();
+    await done(el);
+    expect(h.callService).not.toHaveBeenCalled();
+    expect(el._speaker).toBe(1);
+    expect(chip(el).textContent).toContain('Samsung TV');
+    expect(localStorage.getItem(STORE)).toBe(TV);
+  });
+
+  it('picking the speaker already selected only closes the list', async () => {
+    const h = house(player());
+    const el = await mount<Card>(TAG, CFG, h);
+    chip(el).click();
+    await done(el);
+    picks(el)[0].click();
+    await done(el);
+    expect(h.callService).not.toHaveBeenCalled();
+    expect(picks(el)).toHaveLength(0);
+  });
+
+  it('restores the remembered speaker when it is still configured', async () => {
+    localStorage.setItem(STORE, TV);
+    const el = await mount<Card>(TAG, CFG, house());
+    expect(el._speaker).toBe(1);
+    expect(chip(el).textContent).toContain('Samsung TV');
+    localStorage.setItem(STORE, 'media_player.gone');
+    const gone = await mount<Card>(TAG, CFG, house());
+    expect(gone._speaker).toBe(0);
+  });
+
+  it('works when localStorage throws', async () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('denied');
+    });
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('denied');
+    });
+    const el = await mount<Card>(TAG, CFG, house());
+    expect(el._speaker).toBe(0);
+    chip(el).click();
+    await done(el);
+    picks(el)[1].click();
+    await done(el);
+    expect(el._speaker).toBe(1);
+    expect(chip(el).textContent).toContain('Samsung TV');
+  });
+
+  it('a double tap on a speaker while playing sends one transfer', async () => {
+    const d = deferred();
+    const h = house(player());
+    h.callService.mockImplementationOnce(() => d.promise);
+    const el = await mount<Card>(TAG, { ...CFG, speakers: [...SPEAKERS, { player: 'media_player.lg', name: 'LG TV' }] }, h);
+    chip(el).click();
+    await done(el);
+    const tv = picks(el)[1];
+    tv.click();
+    tv.click();
+    expect(h.callService).toHaveBeenCalledTimes(1);
+    d.resolve();
+  });
+});
+
+describe('failed run', () => {
+  it('timeout: coral card, sleeping bard, the real timeout, Try again and Play on the next speaker', async () => {
+    const h = house(asleep(), sensor('failed', { error: 'timeout', timeout: 25 }));
+    const el = await mount<Card>(TAG, CFG, h);
+    expect(card(el).classList.contains('failed')).toBe(true);
+    expect(stage(el).classList.contains('p-failed')).toBe(true);
+    expect(text(el)).toContain('Soundbar sleeps deeply');
+    expect(text(el)).toContain('Not reachable after 25 seconds. Network standby on?');
+    expect(text(el)).not.toContain('The bard dozes');
+    act(el, 'Try again')!.click();
+    expect(h.callService).toHaveBeenLastCalledWith('cuest', 'bard_play', {
+      player: SB,
+      media_id: 'library://playlist/7',
+      media_type: 'playlist',
+      media_name: 'Bangers Only',
+    });
+    await flush();
+    act(el, 'Play on Samsung TV')!.click();
+    expect(h.callService).toHaveBeenLastCalledWith('cuest', 'bard_play', {
+      player: TV,
+      wake: [TV_WAKE],
+      media_id: 'library://playlist/7',
+      media_type: 'playlist',
+      media_name: 'Bangers Only',
+    });
+    expect(el._speaker).toBe(1);
+    expectClean(el);
+  });
+
+  it('play_failed has its own words', async () => {
+    const el = await mount(TAG, CFG, house(asleep(), sensor('failed', { error: 'play_failed' })));
+    expect(text(el)).toContain('Soundbar would not start the music');
+    expect(text(el)).not.toContain('seconds');
+    expect(act(el, 'Try again')).not.toBeNull();
+  });
+
+  it('a failed run for another speaker is not shown', async () => {
+    const el = await mount(TAG, CFG, house(asleep(), sensor('failed', { error: 'timeout', player: TV })));
+    expect(card(el).classList.contains('failed')).toBe(false);
+    expect(act(el, 'Try again')).toBeNull();
+    expect(text(el)).toContain('The bard dozes');
+  });
+
+  it('one speaker: no Play on; the last speaker offers the first', async () => {
+    const one = await mount(TAG, { speakers: [SPEAKERS[0]] }, house(asleep(), sensor('failed', { error: 'timeout' })));
+    expect(act(one, 'Try again')).not.toBeNull();
+    expect(root(one).querySelector('.act')!.textContent).not.toContain('Play on');
+    const h = house(asleep(), sensor('failed', { error: 'timeout', player: TV }));
+    const last = await mount<Card>(TAG, CFG, h);
+    last._speaker = 1;
+    last.requestUpdate();
+    await done(last);
+    expect(act(last, 'Play on Soundbar')).not.toBeNull();
+  });
+
+  it('a failed move (no media id) offers no replay', async () => {
+    const el = await mount(TAG, CFG, house(asleep(), sensor('failed', { error: 'timeout', media_id: null })));
+    expect(text(el)).toContain('Soundbar sleeps deeply');
+    expect(act(el, 'Try again')).toBeNull();
+    expect(act(el, 'Play on Samsung TV')).toBeNull();
+  });
+
+  it('music on the player wins and does not borrow the failed run\'s playlist name', async () => {
+    const el = await mount(TAG, CFG, house(player({ media_playlist: undefined }), sensor('failed', { error: 'timeout' })));
+    expect(card(el).classList.contains('failed')).toBe(false);
+    expect(text(el)).not.toContain('from “Bangers Only”');
+    const own = await mount(TAG, CFG, house(player(), sensor('failed', { error: 'timeout' })));
+    expect(text(own)).toContain('from “Abend”');
+  });
+});
+
+describe('fanfare banner', () => {
+  const fanfare = (ago: number, over: Record<string, unknown> = {}) =>
+    sensor('idle', { fanfare_at: new Date(NOW.getTime() - ago).toISOString(), fanfare_title: 'Wäsche', fanfare_xp: 15, ...over });
+
+  it('within 8 s of the fanfare: banner, glowing card and the fanfare pose; gone after 8 s', async () => {
+    const el = await mount(TAG, CFG, house(player(), fanfare(2000)));
+    const banner = root(el).querySelector('.banner')!;
+    expect(banner.textContent).toContain('Quest done · Wäsche');
+    expect(banner.textContent).toContain('+15 XP');
+    expect(card(el).classList.contains('glow')).toBe(true);
+    expect(stage(el).classList.contains('p-fanfare')).toBe(true);
+    expect(card(el).firstElementChild).toBe(banner);
+    expectClean(el);
+    vi.advanceTimersByTime(8000);
+    await done(el);
+    expect(root(el).querySelector('.banner')).toBeNull();
+    expect(card(el).classList.contains('glow')).toBe(false);
+    expect(stage(el).classList.contains('p-play')).toBe(true);
+  });
+
+  it('shows for any speaker\'s run, and a sleeping bard keeps sleeping', async () => {
+    const el = await mount(TAG, CFG, house(asleep(), fanfare(0, { player: TV })));
+    expect(text(el)).toContain('Quest done · Wäsche');
+    expect(stage(el).classList.contains('p-sleep')).toBe(true);
+  });
+
+  it('an old fanfare shows nothing and sets no timer', async () => {
+    const el = await mount(TAG, CFG, house(asleep(), fanfare(9000)));
+    expect(root(el).querySelector('.banner')).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+    const none = await mount(TAG, CFG, house(asleep(), sensor('idle', { fanfare_at: 'garbage' })));
+    expect(root(none).querySelector('.banner')).toBeNull();
+  });
+
+  it('without XP the banner has no XP badge', async () => {
+    const el = await mount(TAG, CFG, house(asleep(), fanfare(0, { fanfare_xp: null })));
+    expect(text(el)).toContain('Quest done · Wäsche');
+    expect(text(el)).not.toContain('XP');
+    expectClean(el);
+  });
+
+  it('a new fanfare re-arms the timer; leaving the page clears it', async () => {
+    const h = house(asleep(), fanfare(6000));
+    const el = await mount<Card>(TAG, CFG, h);
+    vi.advanceTimersByTime(1000);
+    h.states[BARD] = fanfare(0, { fanfare_title: 'Müll' });
+    vi.setSystemTime(NOW);
+    el.hass = { ...h };
+    await done(el);
+    expect(text(el)).toContain('Quest done · Müll');
+    vi.advanceTimersByTime(7000);
+    await done(el);
+    expect(text(el)).toContain('Quest done · Müll');
+    el.remove();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('the glow stops under reduced motion', () => {
+    expect(css()).toMatch(/\.bard\.glow\{[^}]*animation/);
+    expect(css()).toMatch(/prefers-reduced-motion: reduce\)\{[^@]*\.bard\.glow\{animation:none/);
+  });
+});
+
+describe('Task 4 review rulings', () => {
+  it('tapping the title block opens more-info for the selected player', async () => {
+    const el = await mount<Card>(TAG, CFG, house(player()));
+    const seen: string[] = [];
+    el.addEventListener('hass-more-info', (e) => seen.push((e as CustomEvent).detail.entityId));
+    root(el).querySelector<HTMLButtonElement>('button.info')!.click();
+    el._speaker = 1;
+    el.requestUpdate();
+    await done(el);
+    root(el).querySelector<HTMLButtonElement>('button.info')!.click();
+    expect(seen).toEqual([SB, TV]);
+    expect(css()).toMatch(/\.info\{[^}]*min-height:44px/);
+  });
+
+  it('the painting shows the cover only while playing or paused', async () => {
+    const idle = await mount(TAG, CFG, house(st('idle', { friendly_name: 'Soundbar MA', entity_picture: COVER })));
+    expect(stage(idle).querySelector('image')).toBeNull();
+    const paused = await mount(TAG, CFG, house(player({}, 'paused')));
+    expect(stage(paused).querySelector('image')).not.toBeNull();
+    const waking = await mount(TAG, CFG, house(player({}, 'idle'), sensor('waiting')));
+    expect(stage(waking).querySelector('image')).toBeNull();
+  });
+
+  it('the volume button of the current level is pressed', async () => {
+    const h = house(player());
+    const el = await mount(TAG, CFG, h);
+    expect(vols(el).map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'false', 'false', 'false', 'true', 'false', 'false', 'false', 'false']);
+    setVol(el, 8);
+    await done(el);
+    expect(vols(el).filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.getAttribute('aria-label'))).toEqual(['Volume 8 of 10']);
+    const mute = await mount(TAG, CFG, house(player({ volume_level: 0 })));
+    expect(vols(mute).every((b) => b.getAttribute('aria-pressed') === 'false')).toBe(true);
+  });
+
+  it('_callPlay ignores a second call with the same key while the first is in flight', async () => {
+    const d = deferred();
+    const h = house();
+    h.callService.mockImplementationOnce(() => d.promise);
+    const el = await mount<Card>(TAG, CFG, h);
+    const first = el._callPlay({ player: SB }, { media_id: 'y' });
+    void el._callPlay({ player: SB }, { media_id: 'y' });
+    expect(h.callService).toHaveBeenCalledTimes(1);
+    d.resolve();
+    await first;
+    await el._callPlay({ player: SB }, { media_id: 'y' });
+    expect(h.callService).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('bard copy', () => {
+  it('has the exact English strings', () => {
+    expect({
+      bardShelf: C.bardShelf,
+      bardNoPlaylists: C.bardNoPlaylists,
+      bardSpeakers: C.bardSpeakers,
+      bardAwake: C.bardAwake,
+      bardAsleep: C.bardAsleep,
+      bardAsleepTitle: C.bardAsleepTitle,
+      bardAsleepBody: C.bardAsleepBody,
+      bardPlayFailedTitle: C.bardPlayFailedTitle,
+      bardRetry: C.bardRetry,
+      bardOther: C.bardOther,
+      bardQuestDone: C.bardQuestDone,
+      bardXp: C.bardXp,
+    }).toEqual({
+      bardShelf: 'Playlists',
+      bardNoPlaylists: 'Mark playlists as favourites in Music Assistant',
+      bardSpeakers: 'Speakers',
+      bardAwake: '{speaker}, awake',
+      bardAsleep: '{speaker}, asleep',
+      bardAsleepTitle: '{speaker} sleeps deeply',
+      bardAsleepBody: 'Not reachable after {seconds} seconds. Network standby on?',
+      bardPlayFailedTitle: '{speaker} would not start the music',
+      bardRetry: 'Try again',
+      bardOther: 'Play on {speaker}',
+      bardQuestDone: 'Quest done · {title}',
+      bardXp: '+{xp} XP',
+    });
   });
 });

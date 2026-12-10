@@ -61,7 +61,10 @@ interface Frame {
 const FRAME: Record<Layout, Frame> = {
   phone: {
     x0: -130, x1: 260, y0: -30, y1: 70, dy: 0,
-    sky: { x0: 10, x1: 120, horizon: 58, top: 6 },
+    // The title and status line cover about x 5..84, y 6..26 at 390 px, and the far peak at x 71 rises to y 27, so an
+    // orb held under the text there would hide behind it. The sun and moon cross the open sky right of the text
+    // instead, rising and setting low at its edge, and stay under the text left of x 84.
+    sky: { x0: 74, x1: 126, horizon: 58, top: 6, clear: { x: 84, y: 30, ramp: 12 } },
     cloudY: [4, 24], stars: { n: 147, x: [-130, 260], y: [-30, 34] }, fall: { x: [-130, 260], scale: 390 / 160 }, seed: 4242,
   },
   wide: {

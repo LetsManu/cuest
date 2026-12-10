@@ -84,13 +84,31 @@ describe('sunXY and moonXY', () => {
     expect(sunXY({ elevation: 40, dayProgress: 0.5, nightProgress: 0 }, box)?.y).toBe(6);
     expect(sunXY({ elevation: -6, dayProgress: 0.5, nightProgress: 0 }, box)).toBeNull();
   });
-  it('places the moon only at night', () => {
+  it('places the moon only at night, on an arc through the night', () => {
     expect(moonXY({ elevation: -2, dayProgress: 0, nightProgress: 0.5 }, box)).toBeNull();
     const m = moonXY({ elevation: -20, dayProgress: 0, nightProgress: 0.5 }, box)!;
     expect(m.x).toBeGreaterThanOrEqual(64);
     expect(m.x).toBeLessThanOrEqual(66);
-    expect(m.y).toBeLessThan(box.horizon);
-    expect(moonXY({ elevation: -20, dayProgress: 0, nightProgress: 0.5 }, box)?.y).toBe(box.top);
-    expect(moonXY({ elevation: -3.01, dayProgress: 0, nightProgress: 0.5 }, box)?.y).toBe(box.horizon);
+    expect(m.y).toBe(box.top);
+    // The height follows the night, not the sun's depth.
+    expect(moonXY({ elevation: -3.01, dayProgress: 0, nightProgress: 0.5 }, box)?.y).toBe(box.top);
+    expect(moonXY({ elevation: -20, dayProgress: 0, nightProgress: 0 }, box)).toEqual({ x: box.x0, y: box.horizon });
+    expect(moonXY({ elevation: -20, dayProgress: 0, nightProgress: 1 }, box)).toEqual({ x: box.x1, y: box.horizon });
+    const quarter = moonXY({ elevation: -20, dayProgress: 0, nightProgress: 0.25 }, box)!;
+    expect(quarter.y).toBe(Math.round(box.horizon - Math.SQRT1_2 * (box.horizon - box.top)));
+    expect(moonXY({ elevation: -20, dayProgress: 0, nightProgress: 0.75 }, box)!.y).toBe(quarter.y);
+  });
+  it('keeps the sun and moon below a text block on the left, easing up past it', () => {
+    const clear = { ...box, clear: { x: 84, y: 30, ramp: 12 } };
+    for (let p = 0; p <= 1; p += 0.02) {
+      for (const pos of [sunXY({ elevation: 25, dayProgress: p, nightProgress: 0 }, clear)!, moonXY({ elevation: -25, dayProgress: 0, nightProgress: p }, clear)!]) {
+        if (pos.x <= 84) expect(pos.y, `x ${pos.x}`).toBeGreaterThanOrEqual(30);
+      }
+    }
+    expect(sunXY({ elevation: 25, dayProgress: 0.95, nightProgress: 0 }, clear)!.y).toBe(box.top);
+    expect(sunXY({ elevation: 25, dayProgress: 0.5, nightProgress: 0 }, clear)!.y).toBe(30);
+    expect(sunXY({ elevation: 25, dayProgress: 0.77, nightProgress: 0 }, clear)!.y).toBeLessThan(30);
+    expect(sunXY({ elevation: 25, dayProgress: 0.77, nightProgress: 0 }, clear)!.y).toBeGreaterThan(box.top);
+    expect(sunXY({ elevation: 2, dayProgress: 0.2, nightProgress: 0 }, clear)).toEqual(sunXY({ elevation: 2, dayProgress: 0.2, nightProgress: 0 }, box));
   });
 });

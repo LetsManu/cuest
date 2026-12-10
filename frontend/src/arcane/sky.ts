@@ -107,22 +107,35 @@ export interface SkyBox {
   x1: number;
   horizon: number;
   top: number;
+  /**
+   * Keeps the sun and moon below a text block in the top-left corner: left of `x` an orb sits no higher than `y`,
+   * and over the next `ramp` units that limit rises to `top`.
+   */
+  clear?: { x: number; y: number; ramp: number };
 }
+
+/** The highest an orb may sit at x: `top`, or lower under the text block. */
+function ceiling(box: SkyBox, x: number): number {
+  const c = box.clear;
+  if (!c || x >= c.x + c.ramp) return box.top;
+  if (x <= c.x) return c.y;
+  return c.y - ((x - c.x) / c.ramp) * (c.y - box.top);
+}
+
+const place = (box: SkyBox, progress: number, height: number): { x: number; y: number } => {
+  const x = Math.round(box.x0 + clamp01(progress) * (box.x1 - box.x0));
+  const y = box.horizon - clamp01(height) * (box.horizon - box.top);
+  return { x, y: Math.round(Math.max(y, ceiling(box, x))) };
+};
 
 /** Sun position, or null when it is down. Rounded to whole scene units. */
 export function sunXY(s: SunInfo, box: SkyBox): { x: number; y: number } | null {
   if (!(s.elevation > -5)) return null;
-  return {
-    x: Math.round(box.x0 + clamp01(s.dayProgress) * (box.x1 - box.x0)),
-    y: Math.round(box.horizon - clamp01(s.elevation / 20) * (box.horizon - box.top)),
-  };
+  return place(box, s.dayProgress, s.elevation / 20);
 }
 
-/** Moon position, or null by day. Rounded to whole scene units. */
+/** Moon position on an arc through the night, or null by day. Rounded to whole scene units. */
 export function moonXY(s: SunInfo, box: SkyBox): { x: number; y: number } | null {
   if (!(s.elevation < -3)) return null;
-  return {
-    x: Math.round(box.x0 + clamp01(s.nightProgress) * (box.x1 - box.x0)),
-    y: Math.round(box.horizon - clamp01((-s.elevation - 3) / 17) * (box.horizon - box.top)),
-  };
+  return place(box, s.nightProgress, Math.sin(Math.PI * clamp01(s.nightProgress)));
 }

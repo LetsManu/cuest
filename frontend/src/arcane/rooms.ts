@@ -1,4 +1,5 @@
 import { html, nothing, css, unsafeCSS, type TemplateResult } from 'lit';
+import { localeOf } from '../lang';
 import type { HomeAssistant } from '../hass-types';
 import { ArcaneCard, ConfigError, navigate, registerCard, v } from './base';
 import { ARCANE_COPY, fill } from './copy';
@@ -81,7 +82,7 @@ export class CuestRoomsCard extends ArcaneCard<RoomsConfig> {
   }
 
   protected signature(h: HomeAssistant): string {
-    return JSON.stringify([this.rows(h), h.locale?.language]);
+    return JSON.stringify([this.rows(h), localeOf(h)]);
   }
 
   getCardSize(): number {
@@ -94,7 +95,7 @@ export class CuestRoomsCard extends ArcaneCard<RoomsConfig> {
     const rows = this.rows(h);
     const heading = this.config.title === null ? nothing : html`<h2>${this.config.title ?? C.roomsTitle}</h2>`;
     const inside = this.config.heading === 'inside';
-    const lang = h.locale?.language ?? 'en';
+    const lang = localeOf(h);
     return html`<div class="plate rooms">
       ${inside ? nothing : heading}
       <div class="panel list">

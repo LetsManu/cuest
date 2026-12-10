@@ -6,6 +6,11 @@ export function langOf(language: string | undefined): Lang {
   return (language ?? 'en').toLowerCase().startsWith('de') ? 'de' : 'en';
 }
 
+/** The locale code (`de`, `de-AT`, `en-GB`, …) of a Home Assistant user's profile, for number and date formatting. */
+export function localeOf(h: { locale?: { language?: string }; language?: string } | undefined): string {
+  return h?.locale?.language ?? h?.language ?? 'en';
+}
+
 /** The language of a Home Assistant user's profile: German when it is German, English otherwise. */
 export function languageOf(h: { locale?: { language?: string }; language?: string } | undefined): Lang {
   return langOf(h?.locale?.language ?? h?.language);

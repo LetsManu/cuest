@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Mit Cuest verbinden",
-        "description": "Gib an, wo dein Cuest-Server läuft, und sein Geheimnis.",
+        "description": "Gib die Adresse deines Cuest-Servers und sein Geheimnis an.",
         "data": {
           "url": "Adresse des Cuest-Servers",
           "secret": "Bridge-Geheimnis"
@@ -226,7 +226,7 @@
         },
         "wake": {
           "name": "Zuerst wecken",
-          "description": "Entitäten, die vor dem Abspielen eingeschaltet werden, etwa der Fernseher, der den Lautsprecher beherbergt. Der Lautsprecher selbst wird immer auch eingeschaltet."
+          "description": "Entitäten, die vor dem Abspielen eingeschaltet werden, etwa der Fernseher, an dem der Lautsprecher hängt. Der Lautsprecher selbst wird immer auch eingeschaltet."
         },
         "timeout": {
           "name": "Höchstens warten",
@@ -255,8 +255,8 @@
           "description": "XP-Belohnung, 0 bis 200. Standard ist 20."
         },
         "energy": {
-          "name": "Ausdauer",
-          "description": "Wie viel Ausdauer es braucht: low, medium oder high. Standard ist low."
+          "name": "Energie",
+          "description": "Wie viel Energie es braucht: low, medium oder high. Standard ist low."
         },
         "dedupe_key": {
           "name": "Quest-Schlüssel",
@@ -266,6 +266,13 @@
           "name": "Endet am",
           "description": "Wann die Quest leise verschwindet. Ohne Zeitzone gilt die Zeitzone deines Home Assistant."
         }
+      }
+    }
+  },
+  "selector": {
+    "phone": {
+      "options": {
+        "none": "Kein Handy"
       }
     }
   }

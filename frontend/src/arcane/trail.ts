@@ -1,4 +1,5 @@
 import { html, nothing, svg, css, unsafeCSS, type TemplateResult } from 'lit';
+import { localeOf } from '../lang';
 import type { HomeAssistant } from '../hass-types';
 import { ArcaneCard, registerCard, stubEntity, v } from './base';
 import { ARCANE_COPY, fill } from './copy';
@@ -157,7 +158,7 @@ export class CuestTrailCard extends ArcaneCard<TrailConfig> {
     const gone = this.entityIds().find((id) => !h.states[id]);
     if (gone) return this.missing(gone);
 
-    const lang = h.locale?.language ?? 'en';
+    const lang = localeOf(h);
     const series: (number | null)[][] = this.entityIds().map((id) => {
       const l = this._loaded;
       if (!l) return [];

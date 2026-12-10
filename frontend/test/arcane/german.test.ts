@@ -46,7 +46,7 @@ describe('German defaults read at render, not at setup', () => {
     const t = text(el);
     expect(t).toContain('Mana');
     expect(t).toContain('Leben');
-    expect(t).toContain('Glanz');
+    expect(t).toContain('Leuchten');
     expect(root(el).querySelector('svg.orb')!.getAttribute('aria-label')).toBe('Mana: 50 Prozent');
   });
 
@@ -54,7 +54,7 @@ describe('German defaults read at render, not at setup', () => {
     const heater = st('heat', { temperature: 23, current_temperature: 21.5, min_temp: 7, max_temp: 30, target_temp_step: 0.5, hvac_action: 'heating' });
     const el = await mount('cuest-rune-gauge', { entity: 'climate.living' }, de({ states: { 'climate.living': heater } }));
     expect(text(el)).toContain('Feuerrune · heizt');
-    expect(text(el)).toContain('jetzt 21');
+    expect(text(el)).toContain('jetzt 21,5°');
     expect(root(el).querySelector('svg')!.getAttribute('aria-label')).toMatch(/^Feuerrune: /);
     expect(root(el).querySelector('button[aria-label="Kühler"]')).not.toBeNull();
   });

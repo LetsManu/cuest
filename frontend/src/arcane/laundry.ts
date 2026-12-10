@@ -1,4 +1,5 @@
 import { html, nothing, css, unsafeCSS, type TemplateResult } from 'lit';
+import { localeOf } from '../lang';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import type { HassState, HomeAssistant } from '../hass-types';
 import { ArcaneCard, ConfigError, callSafely, fireMoreInfo, isObject, registerCard, stubEntity, v } from './base';
@@ -66,7 +67,7 @@ export function progressSegments(remainingMin: number | null, totalMin: number |
 /** "11:31" in Home Assistant's zone and language; the browser's zone when that one is unknown. */
 function hhmm(t: number, h: HomeAssistant): string {
   const opts: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' };
-  const lang = h.locale?.language ?? 'en';
+  const lang = localeOf(h);
   try {
     return new Intl.DateTimeFormat(lang, { ...opts, timeZone: clockZone(h.locale, h.config) }).format(t);
   } catch {
@@ -178,7 +179,7 @@ export class CuestLaundryCard extends ArcaneCard<LaundryConfig> {
     const c = this.config;
     const s = h.states[c.entity];
     const other = (id?: string) => (id ? [h.states[id]?.state ?? null, h.states[id]?.last_changed ?? null, h.states[id]?.attributes.unit_of_measurement ?? null] : null);
-    return JSON.stringify([s?.state ?? null, s?.last_changed ?? null, s?.attributes.friendly_name ?? null, other(c.finish), other(c.total), c.waiting ? h.states[c.waiting]?.state ?? null : null, h.locale?.language ?? null, Math.floor(Date.now() / MINUTE)]);
+    return JSON.stringify([s?.state ?? null, s?.last_changed ?? null, s?.attributes.friendly_name ?? null, other(c.finish), other(c.total), c.waiting ? h.states[c.waiting]?.state ?? null : null, localeOf(h), Math.floor(Date.now() / MINUTE)]);
   }
 
   connectedCallback(): void {

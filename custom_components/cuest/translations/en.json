@@ -268,5 +268,12 @@
         }
       }
     }
+  },
+  "selector": {
+    "phone": {
+      "options": {
+        "none": "No phone"
+      }
+    }
   }
 }

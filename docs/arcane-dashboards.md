@@ -100,7 +100,8 @@ Entity ids in the options always look like `domain.name`.
 
 ### cuest-arcane-header
 
-The pixel-art house under a night sky. Lit windows follow the lights that are
+The pixel-art alpine village: a chalet, a barn and a lamp under a sky that
+follows the sun and the weather. Lit windows follow the lights that are
 on: none on gives none lit, otherwise at least 1 and at most 5 lit. The clock
 uses Home Assistant's time zone, or the browser's when your profile's time
 zone setting says so. The `phone` and `wide` variants show `outside` and `inside`.
@@ -111,6 +112,13 @@ half minute or so. Smoke follows `heating`, or any thermostat that reports
 heating when `heating` is not set; the door, the weather and the robot follow
 their own entities. Smoke, the door and the robot belong to the village, so the `wide`
 variant accepts those settings but does not draw them; weather falls in both.
+The sky follows `sun`: it fades from night through dawn and sunset to day, the
+sun crosses by day and the moon by night, and stars show only on clear nights.
+The weather changes the sky as well: more cloud cover dims and greys it and
+brings more clouds, `windy` moves them faster, `fog` adds a second layer of
+mist, rain and snow fall in front of the village, and `lightning` and
+`lightning-rainy` add dark clouds with flashes. The village keeps its lights
+and clouds in both variants.
 Motion stops when the device asks for reduced motion: the door is still drawn
 open and the robot still sits where it is.
 
@@ -127,6 +135,7 @@ or dark Home Assistant theme. These two variants need `title`, take an optional
 | `mood` | `the house is happy` | Line under the heading. |
 | `outside` | none | Temperature entity (`sensor.*` or `climate.*`). Shown as "{t} outside". The line is left out when the entity is missing or has no number. |
 | `inside` | none | Same, shown as "{t} inside". |
+| `sun` | `sun.sun` | Sun entity. Sky colour, sun and moon follow its elevation and its `next_rising` and `next_setting`. Without it (or when it is missing) the clock is used: day from 07:00 to 19:00. |
 | `heating` | none | Chimney smoke while this entity is `on`, `heat`, `heating` or a number above 0 (for example a "rooms heating" count). Not set: smoke while any thermostat reports `hvac_action: heating`. |
 | `door` | none | Front door (`binary_sensor`). Open (`on`/`open`): the door swings open with warm light; after 5 minutes open the light turns ember. |
 | `weather` | none | `weather.*` entity. `rainy`/`hail` rain, `pouring` heavy rain, `snowy` snow, `snowy-rainy` both, `lightning-rainy` rain with flashes, `lightning` flashes; anything else stays clear. |

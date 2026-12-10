@@ -1,0 +1,273 @@
+<title>Village Redesign Mockups</title>
+<meta name="claude:search" content="Three design directions for a small animated village scene in a dashboard header: a storybook cottage, a pixel-art village and an alpine chalet diorama. A time slider moves the sun and moon across the sky and a row of weather buttons switches between sunny, partly cloudy, cloudy, rain, snow and storm. It looks like a cozy game title screen.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday, a cozy game
+   IDEA the header card of the user's own dashboard, shown as three candidate scenes
+   PICTURE three live village scenes that react to clock and weather
+   COLOUR night ink #0F1226 ground, parchment #F3E6C0 ink, hearth gold #F7D27A, ember #FFB27A
+   TYPE Pixelify Sans + Inter, as in the app
+   LAYOUT controls on top, scenes in a 3-up grid on laptop, 1-up stack on phone */
+:root{color-scheme:dark;--bg:#0E1122;--panel:#171B33;--ink:#F3E6C0;--soft:#B9B3A0;--gold:#F7D27A;--rim:#6B5A2E;--line:#2A2F52}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;margin:0;overflow-x:clip}
+.band{padding-block:clamp(20px,3vw,40px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font:600 clamp(30px,4vw,44px)/1.05 'Pixelify Sans',ui-monospace,monospace;letter-spacing:-.01em;margin:0 0 8px;color:var(--gold)}
+.lead{margin:0 0 20px;color:var(--soft);max-width:62ch}
+.controls{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 16px}
+.clock{display:flex;align-items:center;gap:12px;flex:1 1 320px}
+.clock label{font:600 15px Inter,sans-serif;white-space:nowrap}
+.clock output{font:600 18px 'Pixelify Sans',monospace;color:var(--gold);min-width:4.2em;display:inline-block}
+input[type=range]{flex:1;accent-color:var(--gold);height:44px}
+button{font:600 15px Inter,sans-serif;color:var(--ink);background:#22284A;border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 14px;cursor:pointer}
+button:hover{border-color:var(--gold)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+button[aria-pressed=true]{background:var(--gold);color:#1A1608;border-color:var(--gold)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:24px}
+.card h2{font:600 22px/1.1 'Pixelify Sans',monospace;margin:0 0 4px;color:var(--ink)}
+.card p{margin:10px 0 0;color:var(--soft);font-size:15px}
+.scene{position:relative;aspect-ratio:390/210;border-radius:14px;overflow:hidden;border-bottom:3px solid var(--rim);background:#0F1226}
+.scene svg{position:absolute;inset:0;width:100%;height:100%}
+.ttl{position:absolute;left:16px;top:12px;pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,.55)}
+.ttl b{display:block;font:600 22px/1.1 'Pixelify Sans',monospace;color:#FFF3D1}
+.ttl span{font:500 13px Inter,sans-serif;color:#F4ECD8}
+.tmp{position:absolute;right:14px;bottom:10px;font:600 13px Inter,sans-serif;color:#FFF3D1;text-shadow:0 1px 3px rgba(0,0,0,.6);pointer-events:none}
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px 32px;margin:0;padding:0;list-style:none}
+.notes li{border-top:1px solid var(--line);padding-top:10px;font-size:15px;color:var(--soft)}
+.notes b{color:var(--ink);font-weight:600}
+@keyframes drift{from{transform:translateX(-110px)}to{transform:translateX(450px)}}
+@keyframes fall{from{transform:translate(0,0)}to{transform:translate(-26px,240px)}}
+@keyframes snow{0%{transform:translate(0,0)}50%{transform:translate(8px,120px)}100%{transform:translate(-4px,240px)}}
+@keyframes puff{from{transform:translate(0,0) scale(1);opacity:.7}to{transform:translate(12px,-26px) scale(1.8);opacity:0}}
+@keyframes flash{0%,93%,95.5%,100%{opacity:0}94%,96.5%{opacity:.55}}
+@keyframes twinkle{50%{opacity:.35}}
+.cl{animation:drift linear infinite}
+.rn{animation:fall .8s linear infinite}
+.sn{animation:snow 7s linear infinite}
+.smk{animation:puff 4.5s ease-out infinite;transform-box:fill-box;transform-origin:center}
+.fl{animation:flash 9s linear infinite}
+.tw{animation:twinkle 3.5s ease-in-out infinite}
+@media(prefers-reduced-motion:reduce){.cl,.rn,.sn,.smk,.fl,.tw{animation:none}.rn,.sn{display:none}}
+</style>
+
+<div class="band"><div class="wrap">
+  <h1>New village for Cuest Home</h1>
+  <p class="lead">Three directions for the header scene. Drag the clock and switch the weather: sky, sun and moon follow your sun.sun entity, clouds and rain follow weather.forecast_home.</p>
+  <div class="controls">
+    <div class="clock"><label for="hr">Time <output id="hrout">12:30</output></label><input type="range" id="hr" min="0" max="23.75" step="0.25" value="12.5"><button id="play" aria-pressed="false">Play a day</button></div>
+    <div class="chips" id="wx" role="group" aria-label="Weather"></div>
+  </div>
+</div></div>
+
+<div class="band" style="padding-top:0"><div class="wrap">
+  <div class="grid" id="grid"></div>
+</div></div>
+
+<div class="band" style="padding-top:0"><div class="wrap">
+  <ul class="notes">
+    <li><b>Sun elevation</b> sets sky colour, sun and moon arc, stars fading in at dusk.</li>
+    <li><b>Weather</b> sets cloud count and darkness, rain, snow on roofs and ground, lightning.</li>
+    <li><b>Kept</b>: lit windows from your lights, chimney smoke, door, robot vacuum, shooting stars.</li>
+  </ul>
+</div></div>
+
+<script>
+{
+const WX = {
+  sunny:  {label:'Sunny', c:0, n:0},
+  partly: {label:'Partly cloudy', c:.1, n:3},
+  cloudy: {label:'Cloudy', c:.55, n:6},
+  rainy:  {label:'Rain', c:.65, n:6, p:'rain'},
+  snowy:  {label:'Snow', c:.45, n:5, p:'snow'},
+  storm:  {label:'Storm', c:.8, n:7, p:'rain', flash:1},
+};
+const DIRS = [
+  {id:'a', name:'A · Storybook cottage', pix:false, scene:'cottage', note:'Smooth and warm, closest to today. Timber house, rolling hills, round tree, picket fence.'},
+  {id:'b', name:'B · Pixel village', pix:true, scene:'cottage', note:'Same village as crisp pixel art. Matches the Pixelify title font and the RPG feel of the app.'},
+  {id:'d', name:'Your pick · Alpine pixel', pix:true, scene:'alpine', note:'C drawn as B: mountains, pines and chalet in crisp pixel art, same sky, weather and day cycle.'},
+  {id:'c', name:'C · Alpine diorama', pix:false, scene:'alpine', note:'Layered mountains, pines and a chalet with shutters. Most depth; the sky and peaks carry the mood.'},
+];
+let hour = 12.5, wk = 'partly', timer = null;
+
+const hex = h => [1,3,5].map(i => parseInt(h.slice(i,i+2),16));
+const toHex = a => '#' + a.map(v => Math.round(Math.max(0,Math.min(255,v))).toString(16).padStart(2,'0')).join('');
+const mix = (a,b,t) => { const A = hex(a), B = hex(b); return toHex(A.map((v,i) => v + (B[i]-v)*t)); };
+const cl = (v,a=0,b=1) => Math.max(a, Math.min(b, v));
+const RISE = 7.7, SET = 16.2, PEAK = 19, NIGHT = 24 - (SET - RISE);
+const nightPos = h => (h > SET ? h - SET : h + 24 - SET) / NIGHT;
+function elev(h){
+  if (h >= RISE && h <= SET) return PEAK * Math.sin(Math.PI * (h - RISE) / (SET - RISE));
+  return -50 * Math.sin(Math.PI * nightPos(h));
+}
+const SKY = [[-18,'#0B0F24','#1E2550'],[-6,'#1B2350','#4A3F70'],[0,'#33397A','#F08A5D'],[5,'#4E7CC0','#F2C38C'],[14,'#4A8AD6','#BFE0F7']];
+function skyAt(e){
+  e = cl(e, -18, 14);
+  for (let i = 0; i < SKY.length - 1; i++) {
+    const [a,t1,b1] = SKY[i], [b,t2,b2] = SKY[i+1];
+    if (e <= b) { const t = (e - a) / (b - a); return [mix(t1,t2,t), mix(b1,b2,t)]; }
+  }
+  return [SKY[4][1], SKY[4][2]];
+}
+function rng(seed){ let s = seed; return () => (s = s * 16807 % 2147483647) / 2147483647; }
+
+function build(d){
+  const W = WX[wk], e = elev(hour), L = cl((e + 6) / 14), c = W.c, pix = d.pix, id = d.id;
+  const snowy = W.p === 'snow';
+  let [top, bot] = skyAt(e);
+  const grey = mix('#242838', '#8D96A6', L);
+  top = mix(top, grey, c); bot = mix(bot, grey, c * .85);
+  const gold = cl(1 - Math.abs(e - 1.5) / 6) * (1 - c);
+  const lit = L < .55;
+  const s = v => pix ? Math.round(v / 3) * 3 : Math.round(v * 10) / 10;
+  const R = (x,y,w,h,f,o=1) => `<rect x="${s(x)}" y="${s(y)}" width="${Math.max(pix?3:0,s(w))}" height="${Math.max(pix?3:0,s(h))}" fill="${f}"${o<1?` opacity="${o.toFixed(2)}"`:''}/>`;
+  const circ = (cx,cy,r,f,o=1) => {
+    if (!pix) return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${f}"${o<1?` opacity="${o.toFixed(2)}"`:''}/>`;
+    let out = '';
+    for (let dy = -r; dy < r; dy += 3) {
+      const yy = dy + 1.5, half = Math.sqrt(Math.max(0, r*r - yy*yy));
+      if (half >= 1.5) out += R(cx - half, cy + dy, half * 2, 3, f, o);
+    }
+    return out;
+  };
+  const tri = (x1,x2,yb,yp,f) => {
+    const cx = (x1 + x2) / 2;
+    if (!pix) return `<polygon points="${x1},${yb} ${cx},${yp} ${x2},${yb}" fill="${f}"/>`;
+    let out = '';
+    for (let y = yb; y > yp; y -= 3) { const half = (x2 - x1) / 2 * (y - yp) / (yb - yp); out += R(cx - half, y - 3, half * 2, 3, f); }
+    return out;
+  };
+  const hill = (fn,f) => {
+    if (pix) { let out = ''; for (let x = 0; x < 390; x += 3) out += R(x, fn(x + 1.5), 3, 214 - fn(x + 1.5), f); return out; }
+    let path = `M0 ${fn(0).toFixed(1)}`;
+    for (let x = 6; x <= 390; x += 6) path += ` L${x} ${fn(x).toFixed(1)}`;
+    return `<path d="${path} V212 H0Z" fill="${f}"/>`;
+  };
+
+  // sky
+  let sky = '';
+  if (pix) { const n = 14; for (let i = 0; i < n; i++) sky += R(0, i * 15, 390, 15, mix(top, bot, i / (n - 1))); }
+  else sky = `<defs><linearGradient id="g${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${top}"/><stop offset="1" stop-color="${bot}"/></linearGradient><radialGradient id="l${id}"><stop offset="0" stop-color="#FFD58A" stop-opacity=".55"/><stop offset="1" stop-color="#FFD58A" stop-opacity="0"/></radialGradient></defs><rect width="390" height="210" fill="url(#g${id})"/>`;
+
+  // stars
+  const so = cl((-e - 5) / 8) * cl(1 - c * 1.6);
+  let stars = '';
+  if (so > 0) { const r = rng(7); for (let i = 0; i < 34; i++) { const x = r() * 390, y = r() * 120, big = r() > .8; stars += `<g class="tw" style="animation-delay:-${(r()*3.5).toFixed(2)}s">${pix ? R(x, y, 3, 3, '#F4ECD8', so) : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${big ? 1.4 : .8}" fill="#F4ECD8" opacity="${so.toFixed(2)}"/>`}</g>`; } }
+
+  // sun + moon
+  let orb = '';
+  if (e > -5) {
+    const f = (hour - RISE) / (SET - RISE), x = 40 + f * 310, y = 176 - e * 5.6;
+    const col = mix('#FF8A4C', '#FFF1BF', cl(e / 12)), r = 12 + (1 - cl(e / 10)) * 4, o = 1 - c * .85;
+    orb += circ(x, y, r * 2.4, col, .16 * o) + circ(x, y, r * 1.5, col, .22 * o) + circ(x, y, r, col, o);
+  }
+  if (e < -3) {
+    const g = nightPos(hour), x = 40 + g * 310, y = 150 - Math.sin(Math.PI * g) * 112, o = (1 - c * .9) * cl((-e - 3) / 4);
+    const behind = mix(top, bot, y / 210);
+    orb += circ(x, y, 22, '#F3E6C0', .1 * o) + circ(x, y, 10, '#F3E6C0', o) + circ(x + 5, y - 4, 9, behind, o);
+  }
+
+  // clouds
+  const cBase = mix(mix('#2B3145', '#FFFFFF', L), '#F4A27E', gold * .55);
+  const cCol = mix(cBase, mix('#1B1F2C', '#7C8596', L), c * .75), cUnder = mix(cCol, '#000000', .14);
+  let clouds = '';
+  { const r = rng(11 + wk.length); for (let i = 0; i < W.n; i++) {
+    const k = .75 + r() * .55, y = 16 + r() * 62, dur = (W.flash ? 38 : 70) + r() * 40;
+    const shape = circ(0, 0, 12*k, cCol) + circ(15*k, -7*k, 15*k, cCol) + circ(32*k, 0, 11*k, cCol) + R(-12*k, 0, 56*k, 11*k, cCol) + R(-9*k, 8*k, 50*k, 4*k, cUnder);
+    clouds += `<g class="cl" style="animation-duration:${dur.toFixed(0)}s;animation-delay:-${(r()*dur).toFixed(1)}s"><g transform="translate(0 ${s(y)})">${shape}</g></g>`;
+  } }
+
+  // palette for the ground scene
+  const P = {
+    far: mix(mix('#1A2238', '#7E9AB0', L), bot, .35), ground: snowy ? mix('#8792A8', '#EEF2F7', L) : mix('#16281F', '#5C8A45', L),
+    wall: mix('#2E2720', '#D8B48A', L), wall2: mix('#2A2520', '#C69F78', L), timber: mix('#1C1712', '#5A3A26', L),
+    roof: mix('#3E2220', '#A4473A', L), roof2: mix('#352020', '#8C3F33', L), eave: mix('#2A1816', '#6E2C24', L),
+    brick: mix('#3A2420', '#8A4A3A', L), door: mix('#24160F', '#6A3E22', L), tree: mix('#12241A', '#3F7A3A', L), tree2: mix('#0F1E16', '#336830', L),
+    trunk: mix('#1E1610', '#5A3E26', L), win: lit ? '#F7D27A' : mix('#2C3048', '#9CC3E0', L), snow: mix('#9AA6BC', '#F6F8FC', L),
+    post: mix('#1C1A20', '#3B3A44', L), smoke: mix('#5E6070', '#E6E8EE', L),
+  };
+  const glow = (x,y,rad) => lit ? (pix ? circ(x, y, rad, '#F7D27A', .14) + circ(x, y, rad * .6, '#F7D27A', .14) : `<circle cx="${x}" cy="${y}" r="${rad}" fill="url(#l${id})"/>`) : '';
+  const smoke = (x,y) => [0, 1.5, 3].map(dl => pix ? `<rect class="smk" x="${s(x-3)}" y="${s(y-3)}" width="6" height="6" fill="${P.smoke}" style="animation-delay:${dl}s"/>` : `<circle class="smk" cx="${x}" cy="${y}" r="3.5" fill="${P.smoke}" style="animation-delay:${dl}s"/>`).join('');
+
+  let back = '', front = '';
+  if (d.scene === 'cottage') {
+    back = hill(x => 150 - 10 * Math.sin(x / 45) - 6 * Math.sin(x / 17 + 1), P.far);
+    front = hill(x => 175 - 3 * Math.sin(x / 60 + 2), P.ground)
+      + R(318, 140, 6, 36, P.trunk) + circ(321, 130, 20, P.tree) + circ(307, 143, 13, P.tree) + circ(335, 143, 13, P.tree2)
+      + (snowy ? circ(321, 118, 11, P.snow) + circ(306, 134, 6, P.snow) : '')
+      + R(104, 86, 10, 26, P.brick) + smoke(109, 83)
+      + R(34, 116, 90, 60, P.wall) + R(34, 143, 90, 3, P.timber) + R(56, 116, 3, 60, P.timber) + R(100, 116, 3, 60, P.timber)
+      + (snowy ? tri(20, 138, 119, 74, P.snow) + tri(25, 133, 119, 80, P.roof) : tri(22, 136, 119, 76, P.roof)) + R(22, 116, 114, 4, P.eave)
+      + glow(79, 100, 16) + circ(79, 100, 6, P.win) + glow(45, 130, 16) + R(39, 124, 13, 13, P.win) + glow(112, 130, 16) + R(106, 124, 13, 13, P.win)
+      + circ(79, 155, 9, P.door) + R(70, 155, 18, 21, P.door)
+      + R(152, 134, 60, 42, P.wall2) + (snowy ? tri(141, 223, 137, 104, P.snow) + tri(146, 218, 137, 110, P.roof2) : tri(144, 220, 137, 107, P.roof2)) + R(144, 134, 76, 4, P.eave)
+      + glow(176, 152, 16) + R(168, 146, 16, 12, P.win) + R(193, 156, 11, 20, P.door)
+      + Array.from({length: 8}, (_, i) => R(228 + i * 10, 163, 3, 13, P.timber)).join('') + R(226, 167, 80, 2, P.timber)
+      + glow(256, 134, 26) + R(254, 138, 4, 38, P.post) + R(250, 130, 12, 8, lit ? '#F7D27A' : P.post);
+  } else {
+    const peaks = [[0,120],[40,86],[78,112],[122,70],[170,108],[214,80],[262,116],[300,76],[346,104],[390,90]];
+    const lerpPts = pts => x => { for (let i = 0; i < pts.length - 1; i++) { const [x1,y1] = pts[i], [x2,y2] = pts[i+1]; if (x <= x2) return y1 + (y2 - y1) * (x - x1) / (x2 - x1); } return pts[pts.length-1][1]; };
+    const mtn = (pts, dy, col) => pix ? hill(lerpPts([[0, pts[0][1]], ...pts, [410, pts[pts.length-1][1]]]), col) : `<polygon points="0,212 ${pts.map(([x,y]) => `${x},${y+dy}`).join(' ')} 390,212" fill="${col}"/>`;
+    const caps = (pts, dy) => pix ? (() => { const fn = lerpPts([[0, pts[0][1]], ...pts, [410, pts[pts.length-1][1]]]), line = Math.min(...pts.map(([,y]) => y)) + 16; let o = ''; for (let x = 0; x < 390; x += 3) { const y = fn(x + 1.5); if (y < line) o += R(x, y, 3, line - y + (x % 6 ? 0 : 3), P.snow); } return o; })() : pts.filter(([,y]) => y < 100).map(([x,y]) => `<polygon points="${x-12},${y+dy+14} ${x-5},${y+dy+10} ${x},${y+dy+15} ${x+5},${y+dy+9} ${x+12},${y+dy+14} ${x},${y+dy}" fill="${P.snow}" opacity=".9"/>`).join('');
+    const near = peaks.map(([x,y]) => [x + 20, y + 30]);
+    const pine = (x, y, h, f) => pix ? tri(x - h*.32, x + h*.32, y - h*.42, y - h, f) + tri(x - h*.42, x + h*.42, y - 1, y - h*.62, f) : `<polygon points="${x},${y-h} ${x-h*.32},${y-h*.45} ${x-h*.18},${y-h*.45} ${x-h*.4},${y} ${x+h*.4},${y} ${x+h*.18},${y-h*.45} ${x+h*.32},${y-h*.45}" fill="${f}"/>`;
+    const r = rng(5);
+    back = mtn(peaks, 0, P.far) + caps(peaks, 0);
+    front = mtn(near, 0, mix(P.far, mix('#0E1420', '#46607A', L), .55)) + caps(near, 0)
+      + `<rect y="138" width="390" height="30" fill="${mix('#2A3050', '#F4F6FA', L)}" opacity="${(.18 + c * .2).toFixed(2)}"/>`
+      + Array.from({length: 30}, (_, i) => pine(i * 14 + r() * 6, 166 + r() * 4, 16 + r() * 10, mix('#0F1D18', '#2F5A3A', L))).join('')
+      + hill(x => 174 - 2 * Math.sin(x / 50), P.ground)
+      + R(108, 98, 9, 22, P.brick) + smoke(112.5, 95)
+      + R(40, 126, 84, 50, mix('#2A1D14', '#8A5A34', L)) + R(40, 152, 84, 24, mix('#2C2A2A', '#E8DCC4', L))
+      + (snowy ? tri(18, 146, 130, 94, P.snow) : '')
+      + tri(22, 142, 129, 98, mix('#2A2424', '#5B4A44', L)) + R(22, 127, 120, 6, mix('#2A2424', '#5B4A44', L))
+      + R(36, 146, 92, 3, P.timber) + Array.from({length: 15}, (_, i) => R(38 + i * 6, 139, 2, 7, P.timber)).join('')
+      + [[50,130],[104,130],[52,158],[104,158]].map(([x,y]) => glow(x + 5, y + 5, 14) + R(x, y, 10, 10, P.win) + R(x - 4, y, 3, 10, mix('#13261C', '#3E7A4E', L)) + R(x + 11, y, 3, 10, mix('#13261C', '#3E7A4E', L))).join('')
+      + R(74, 154, 16, 22, P.door)
+      + R(156, 142, 52, 34, mix('#26180F', '#7A4A28', L)) + (snowy ? tri(142, 222, 145, 115, P.snow) : '') + tri(148, 216, 145, 120, mix('#2A2424', '#5B4A44', L))
+      + R(172, 152, 20, 24, mix('#1E130C', '#5A3418', L))
+      + pine(322, 178, 54, P.tree2) + pine(352, 178, 42, P.tree) + (snowy ? pine(322, 140, 16, P.snow) + pine(352, 148, 12, P.snow) : '')
+      + glow(258, 134, 26) + R(256, 138, 4, 38, P.post) + R(252, 130, 12, 8, lit ? '#F7D27A' : P.post);
+  }
+
+  const warm = gold > .02 ? `<rect width="390" height="210" fill="#FF9A5A" opacity="${(gold * .1).toFixed(3)}"/>` : '';
+  let fx = '';
+  if (W.p) {
+    const r = rng(3), rain = W.p === 'rain';
+    const col = rain ? mix('#8FA3C0', '#D2E0F2', L) : '#F6F8FF';
+    for (let i = 0; i < (rain ? 52 : 38); i++) {
+      const x = r() * 430, y = -30 - r() * 40, dl = r() * (rain ? .8 : 7);
+      fx += rain
+        ? (pix ? `<rect class="rn" x="${s(x)}" y="${s(y)}" width="3" height="9" fill="${col}" opacity=".6" style="animation-delay:-${dl.toFixed(2)}s"/>` : `<line class="rn" x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${(x - 3).toFixed(1)}" y2="${(y + 11).toFixed(1)}" stroke="${col}" stroke-width="1.1" opacity=".65" style="animation-delay:-${dl.toFixed(2)}s"/>`)
+        : (pix ? `<rect class="sn" x="${s(x)}" y="${s(y)}" width="3" height="3" fill="${col}" style="animation-delay:-${dl.toFixed(2)}s"/>` : `<circle class="sn" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(1.2 + r()).toFixed(1)}" fill="${col}" opacity=".9" style="animation-delay:-${dl.toFixed(2)}s"/>`);
+    }
+  }
+  if (W.flash) fx += `<rect class="fl" width="390" height="210" fill="#E8EEFF" opacity="0"/>`;
+
+  const t = `${String(Math.floor(hour)).padStart(2,'0')}:${String(Math.round(hour % 1 * 60)).padStart(2,'0')}`;
+  const outside = Math.round(3 + 4 * cl(e / PEAK) - (snowy ? 4 : 0));
+  return `<svg viewBox="0 0 390 210" preserveAspectRatio="xMidYMax slice" ${pix ? 'shape-rendering="crispEdges"' : ''} aria-hidden="true" focusable="false">${sky}${stars}${orb}${back}${clouds}${front}${warm}${fx}</svg>
+    <div class="ttl"><b>Cuest Home</b><span>${t} · ${W.label}</span></div><div class="tmp">${outside}° out · 21° in</div>`;
+}
+
+const grid = document.getElementById('grid'), out = document.getElementById('hrout'), slider = document.getElementById('hr'), play = document.getElementById('play');
+grid.innerHTML = DIRS.map(d => `<article class="card"><h2>${d.name}</h2><div class="scene" id="s${d.id}" role="img" aria-label="${d.name} village scene"></div><p>${d.note}</p></article>`).join('');
+const wx = document.getElementById('wx');
+wx.innerHTML = Object.entries(WX).map(([k,v]) => `<button data-k="${k}" aria-pressed="${k === wk}">${v.label}</button>`).join('');
+function render(){
+  out.textContent = `${String(Math.floor(hour)).padStart(2,'0')}:${String(Math.round(hour % 1 * 60)).padStart(2,'0')}`;
+  for (const d of DIRS) document.getElementById('s' + d.id).innerHTML = build(d);
+}
+slider.addEventListener('input', () => { hour = +slider.value; render(); });
+wx.addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b) return; wk = b.dataset.k; wx.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); render(); });
+play.addEventListener('click', () => {
+  if (timer) { clearInterval(timer); timer = null; play.setAttribute('aria-pressed', 'false'); play.textContent = 'Play a day'; return; }
+  play.setAttribute('aria-pressed', 'true'); play.textContent = 'Pause';
+  timer = setInterval(() => { hour = (hour + .25) % 24; slider.value = hour; render(); }, 180);
+});
+render();
+}
+</script>

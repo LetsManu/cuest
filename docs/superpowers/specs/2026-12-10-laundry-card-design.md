@@ -95,6 +95,7 @@ tap somewhere.
 - `quest_key` (optional, default `laundry:<entity>:*`): the button calls
   `cuest.complete_quest` with this `dedupe_key`. Cuest credits the signed-in
   user. The quest completing turns the owner's "Wäsche wartet" template off.
+  A failed call shows a short status note under the button until the next tap.
 - The card's tap target (sprite and text, role=button) and the button are
   siblings, so the button never opens more-info.
 - At 300 px or narrower the card stacks machine, text and button.

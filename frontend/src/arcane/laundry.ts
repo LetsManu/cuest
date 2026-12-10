@@ -118,19 +118,20 @@ export class CuestLaundryCard extends ArcaneCard<LaundryConfig> {
     ...ArcaneCard.styles,
     css`
       :host{display:block;container:laundry/inline-size}
-      .laundry{display:flex;gap:10px 14px;align-items:center;box-sizing:border-box;background:${u(A.panel)};border:2px solid ${u(A.panelBorder)};border-radius:14px;padding:12px 16px 12px 10px;color:${u(A.text)}}
-      .main{display:flex;gap:14px;align-items:center;flex:1;min-width:0;border-radius:10px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+      .laundry{display:flex;gap:10px 14px;align-items:center;box-sizing:border-box;background:${u(A.panel)};border:2px solid ${u(A.panelBorder)};border-radius:14px;padding:12px 16px 12px 10px;color:${u(A.text)};flex-wrap:wrap}
+      .main{display:flex;gap:14px;align-items:center;flex:999 1 250px;min-width:0;border-radius:10px;cursor:pointer;-webkit-tap-highlight-color:transparent}
       .main:focus-visible{outline:2px solid ${u(A.goldText)};outline-offset:2px}
       .laundry.active{border-color:${u(A.gold)}}
-      .laundry.waiting{border-color:${u(A.gold)};animation:glow 3s ease-in-out infinite}
-      .empty{flex:none;min-height:44px;padding:0 14px;border:2px solid ${u(A.parchmentBorder)};border-radius:8px;background:${u(A.parchment)};color:${u(A.ink)};box-shadow:0 2px 0 ${u(A.parchmentShadow)};font:700 14px/1 ${u(FONT_PIXEL)};cursor:pointer;touch-action:manipulation}
+      .empty{flex:1 0 auto;min-height:44px;padding:0 14px;border:2px solid ${u(A.parchmentBorder)};border-radius:8px;background:${u(A.parchment)};color:${u(A.ink)};box-shadow:0 2px 0 ${u(A.parchmentShadow)};font:700 14px/1 ${u(FONT_PIXEL)};cursor:pointer;touch-action:manipulation}
       .empty:active{transform:translateY(2px);box-shadow:none}
       .empty:focus-visible{outline:2px solid ${u(A.goldText)};outline-offset:2px}
       .empty[aria-disabled='true']{opacity:.5;cursor:progress}
-      @container laundry (max-width: 300px){.laundry,.main{flex-direction:column;align-items:flex-start}.laundry{align-items:stretch}}
-      @media (prefers-reduced-motion: reduce){.laundry.waiting{animation:none}}
+      @container laundry (max-width: 300px){.laundry,.main{flex-direction:column;align-items:flex-start}.laundry{align-items:stretch}.main{flex:none}}
       .laundry.well{border-color:${u(A.wellDoneBorder)};background:${u(A.wellDoneBg)}}
       .laundry.error{border-color:${u(A.staminaLow)}}
+      .laundry.waiting{border-color:${u(A.gold)};animation:glow 3s ease-in-out infinite}
+      @media (prefers-reduced-motion: reduce){.laundry.waiting{animation:none}}
+      .note{flex-basis:100%;margin:0;font-size:12px;color:${u(A.soft)}}
       .machine{flex:none;width:102px;height:102px;overflow:visible}
       .txt{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
       .name{font-weight:700;font-size:15px;overflow-wrap:anywhere}
@@ -150,6 +151,8 @@ export class CuestLaundryCard extends ArcaneCard<LaundryConfig> {
   private _sprite?: { phase: Phase; svg: string };
   /** True while an Emptied call is on its way; further taps are ignored. */
   private _busy = false;
+  /** True after an Emptied call failed, until the next tap. */
+  private _note = false;
 
   static getStubConfig(h?: HomeAssistant): object {
     const washer = (id: string, s: HassState) => domainOf(id) === 'sensor' && Object.prototype.hasOwnProperty.call(DEFAULT_PHASES, s.state);
@@ -262,9 +265,11 @@ export class CuestLaundryCard extends ArcaneCard<LaundryConfig> {
     if (!h || this._busy) return;
     const key = this.config.quest_key ?? `laundry:${this.config.entity}:*`;
     this._busy = true;
+    this._note = false;
     this.requestUpdate();
-    void callSafely(() => h.callService('cuest', 'complete_quest', { dedupe_key: key })).then(() => {
+    void callSafely(() => h.callService('cuest', 'complete_quest', { dedupe_key: key })).then((ok) => {
       this._busy = false;
+      this._note = !ok;
       this.requestUpdate();
     });
   }
@@ -292,7 +297,7 @@ export class CuestLaundryCard extends ArcaneCard<LaundryConfig> {
       </div>
       </div>
       ${m.waiting
-        ? html`<button type="button" class="empty" aria-label="${C.laundryEmptiedAria}" aria-disabled="${this._busy ? 'true' : 'false'}" @click=${() => this.emptied()}>${C.laundryEmptied}</button>`
+        ? html`<button type="button" class="empty" aria-label="${C.laundryEmptiedAria}" aria-disabled="${this._busy ? 'true' : 'false'}" @click=${() => this.emptied()}>${C.laundryEmptied}</button>${this._note ? html`<p class="note" role="status">${C.laundryEmptiedFailed}</p>` : nothing}`
         : nothing}
     </div>`;
   }

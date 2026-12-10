@@ -453,7 +453,7 @@ the device asks for reduced motion; the picture stays.
 | `total` | none | A sensor with the programme length, in its unit (`s`, `min`, `h` or `d`; no unit means minutes). With `finish` it fills the bar: `round(12 × (1 − minutes left / total))` segments, in active phases and paused. |
 | `phases` | LG ThinQ states | A map of state to phase for other machines or extra states. Phases: `weigh`, `wash`, `spin`, `dry`, `cool`, `pause`, `done`, `error`, `off`. |
 | `waiting` | none | An entity that is `on` while the laundry waits to be emptied, for example the template sensor "laundry waiting" from the laundry blueprint's quest. While it is on, the card glows gold, reads "waiting to be emptied" when it has no other line, and shows an **Emptied** button. |
-| `quest_key` | `laundry:<entity>:*` | The Cuest quest the Emptied button completes (`cuest.complete_quest` with this `dedupe_key`; `*` at the end matches any quest starting with it). The default matches the quest the laundry reminder blueprint opens for `entity`. Cuest credits whoever taps it. |
+| `quest_key` | `laundry:<entity>:*` | The Cuest quest the Emptied button completes (`cuest.complete_quest` with this `dedupe_key`; `*` at the end matches any quest starting with it). The default matches the quest the laundry reminder blueprint opens when its done sensor is the same entity as `entity`; otherwise set `quest_key`. If the call fails (for example the quest is already done), a short note says so. Cuest credits whoever taps it. |
 
 Without `phases`: `detecting` weighs; `running`, `rinsing`,
 `steam_softening` and `refreshing` wash; `spinning` spins; `drying` dries;

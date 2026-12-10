@@ -129,6 +129,7 @@ export const ARCANE_COPY = {
   laundryWaiting: 'waiting to be emptied',
   laundryEmptied: 'Emptied',
   laundryEmptiedAria: 'Mark the laundry as emptied',
+  laundryEmptiedFailed: 'Cuest could not mark it emptied right now. Try again soon.',
   laundryMin: '{n} min',
   laundryHours: '{h} h',
   laundryHoursMin: '{h} h {m} min',

@@ -339,6 +339,31 @@ describe('laundry card', () => {
       expect(emptyBtn(el)!.getAttribute('aria-disabled')).toBe('false');
     });
 
+    it('a failed call shows a note and frees the button; the next tap clears the note', async () => {
+      const h = withWait('end', 'on');
+      (h.callService as unknown as { mockRejectedValueOnce(e: unknown): void }).mockRejectedValueOnce(new Error('quest_not_found'));
+      const el = await mount(TAG, { ...CFG, waiting: WAIT }, h);
+      emptyBtn(el)!.click();
+      await vi.advanceTimersByTimeAsync(0);
+      await done(el);
+      expect(root(el).querySelector('.note[role="status"]')?.textContent).toBe('Cuest could not mark it emptied right now. Try again soon.');
+      expect(emptyBtn(el)!.getAttribute('aria-disabled')).toBe('false');
+      emptyBtn(el)!.click();
+      await vi.advanceTimersByTimeAsync(0);
+      await done(el);
+      expect(root(el).querySelector('.note')).toBeNull();
+      expect(h.callService).toHaveBeenCalledTimes(2);
+    });
+
+    it('gold border wins over the done and error tones while waiting', () => {
+      const css = CuestLaundryCard.styles.map((s) => (s as { cssText: string }).cssText).join('\n');
+      const at = (sel: string) => css.indexOf(sel);
+      expect(at('.laundry.waiting{')).toBeGreaterThan(at('.laundry.well{'));
+      expect(at('.laundry.waiting{')).toBeGreaterThan(at('.laundry.error{'));
+      // Reduced motion must come after the glow rule or the glow keeps running.
+      expect(at('reduce){.laundry.waiting{animation:none}')).toBeGreaterThan(at('.laundry.waiting{border-color'));
+    });
+
     it('quest_key overrides the quest it completes', async () => {
       const h = withWait('end', 'on');
       const el = await mount(TAG, { ...CFG, waiting: WAIT, quest_key: 'laundry:keller' }, h);
@@ -365,6 +390,9 @@ describe('laundry card', () => {
       expect(css).toMatch(/prefers-reduced-motion: reduce\)\{\.laundry\.waiting\{animation:none\}/);
       expect(css).toMatch(/@container laundry \(max-width: 300px\)\{\.laundry,\.main\{flex-direction:column/);
       expect(css).toMatch(/\.empty\{[^}]*min-height:44px/);
+      // The button takes its own line before the name has to break: the text keeps 250 px, the button only what is left.
+      expect(css).toMatch(/\.main\{[^}]*flex:999 1 250px/);
+      expect(css).toMatch(/\.laundry\{[^}]*flex-wrap:wrap/);
     });
   });
 });

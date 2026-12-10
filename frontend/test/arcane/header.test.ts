@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { expectClean, fakeHass, mount, st, text } from './fake-hass';
 import { CuestArcaneHeader } from '../../src/arcane/header';
 import { clockLine } from '../../src/arcane/format';
+import { skyColors } from '../../src/arcane/sky';
 import '../../src/arcane/orb';
 
 const TAG = 'cuest-arcane-header';
@@ -15,6 +16,13 @@ const lights = (on: number) => ({
   'light.all': st('on', { entity_id: ['light.a', 'light.b'] }),
 });
 
+const NEXT = { next_rising: new Date(2026, 10, 25, 7, 30).toISOString(), next_setting: new Date(2026, 10, 25, 16, 30).toISOString() };
+/** A sun.sun entity at the given elevation. */
+const sun = (elevation: number) => ({ 'sun.sun': st(elevation > 0 ? 'above_horizon' : 'below_horizon', { elevation, ...NEXT }) });
+const NIGHT = sun(-25);
+const DAY = sun(15);
+const css = () => CuestArcaneHeader.styles.map((s) => (s as { cssText: string }).cssText).join('\n');
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date(2026, 10, 24, 16, 40, 0));
@@ -26,20 +34,9 @@ afterEach(() => {
 
 describe('header phone', () => {
   it('lights windows by share of lights on, ignoring groups', async () => {
-    const el = await mount(TAG, {}, fakeHass({ states: lights(3) }));
-    expect(root(el).querySelectorAll('.win.lit').length).toBe(4);
+    const el = await mount(TAG, {}, fakeHass({ states: { ...lights(3), ...NIGHT } }));
     expect(root(el).querySelectorAll('.win').length).toBe(5);
-  });
-
-  it('lights windows in the mockup order: the big house right window comes last', async () => {
-    const el = await mount(TAG, {}, fakeHass({ states: lights(3) }));
-    const lit = Array.from(root(el).querySelectorAll('rect.win.lit')).map((r) => r.getAttribute('x'));
-    expect(lit).toEqual(['42', '68', '172', '245']);
-    const dark = Array.from(root(el).querySelectorAll('rect.win:not(.lit)')).map((r) => r.getAttribute('x'));
-    expect(dark).toEqual(['94']);
-    expect(root(el).querySelectorAll('rect.halo').length).toBe(4);
-    const css = CuestArcaneHeader.styles.map((s) => (s as { cssText: string }).cssText).join('\n');
-    expect(css).toMatch(/\.halo\{[^}]*filter:blur\(4px\)/);
+    expect(root(el).querySelectorAll('.win.lit').length).toBe(4);
   });
 
   it('keeps every window dark when nothing is on', async () => {
@@ -59,7 +56,7 @@ describe('header phone', () => {
     expect(root(el).querySelector('h1')!.textContent).toBe('Cuest Home');
     expect(text(el)).toContain('Tuesday 16:40 · the house is happy');
     expect(root(el).querySelector('svg.village')!.getAttribute('aria-hidden')).toBe('true');
-    expect(root(el).querySelectorAll('.house').length).toBe(2);
+    expect(root(el).querySelector('svg.village .chimney')).not.toBeNull();
     expectClean(el);
   });
 
@@ -95,18 +92,34 @@ describe('header phone', () => {
     expect(text(el)).toContain('22° inside');
   });
 
-  it('scales the village to the card width with the ground reaching both edges', async () => {
+  it('draws the village on the pixel grid, bottom-centred at 210 px', async () => {
     const el = await mount(TAG, {}, fakeHass({ states: lights(1) }));
     const svg = root(el).querySelector('svg.village')!;
     expect(svg.getAttribute('width')).toBe('100%');
     expect(svg.getAttribute('height')).toBe('210');
-    expect(svg.getAttribute('viewBox')).toBe('0 0 390 210');
+    expect(svg.getAttribute('viewBox')).toBe('0 0 130 70');
     expect(svg.getAttribute('preserveAspectRatio')).toBe('xMidYMax meet');
-    const ground = svg.querySelector('rect.ground')!;
-    expect(Number(ground.getAttribute('x'))).toBeLessThanOrEqual(-1000);
-    expect(Number(ground.getAttribute('x')) + Number(ground.getAttribute('width'))).toBeGreaterThanOrEqual(1390);
-    const css = CuestArcaneHeader.styles.map((s) => (s as { cssText: string }).cssText).join('\n');
-    expect(css).toMatch(/\.village\{[^}]*width:100%/);
+    expect(svg.getAttribute('aria-hidden')).toBe('true');
+    expect(svg.getAttribute('shape-rendering')).toBe('crispEdges');
+    expect(css()).toMatch(/\.village\{[^}]*width:100%/);
+  });
+
+  it('fills a gap above the scene with sky on cards narrower than 390 px', async () => {
+    const el = await mount(TAG, {}, fakeHass({ states: { ...lights(1), ...DAY } }));
+    const sky = root(el).querySelector<HTMLElement>('.sky')!;
+    expect(sky.getAttribute('style')).toContain(`background:${skyColors(15, 0).top}`);
+    // The scene itself paints sky above the viewBox, from y -30.
+    const ys = Array.from(root(el).querySelectorAll('svg.village > rect')).map((r) => Number(r.getAttribute('y')));
+    expect(Math.min(...ys)).toBeLessThanOrEqual(-30);
+  });
+
+  it('dims the text area with a scrim that grows with daylight', async () => {
+    const night = await mount(TAG, {}, fakeHass({ states: NIGHT }));
+    const day = await mount(TAG, {}, fakeHass({ states: DAY }));
+    const op = (el: HTMLElement) => parseFloat(root(el).querySelector<HTMLElement>('.scrim')!.style.opacity);
+    expect(op(night)).toBeCloseTo(0.15, 2);
+    expect(op(day)).toBeCloseTo(0.5, 2);
+    expect(css()).toMatch(/text-shadow:0 1px 0 rgba\(0,\s*0,\s*0,\s*\.55\),\s*0 0 3px rgba\(0,\s*0,\s*0,\s*\.45\)/);
   });
 
   it('is a rounded card like the others', async () => {
@@ -138,9 +151,8 @@ describe('header phone', () => {
   });
 
   it('flickers lit windows but honours reduced motion', () => {
-    const css = CuestArcaneHeader.styles.map((s) => (s as { cssText: string }).cssText).join('\n');
-    expect(css).toMatch(/\.win\.lit\{[^}]*animation:flicker 4s/);
-    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\{[^}]*\.win\.lit\{animation:none\}/);
+    expect(css()).toMatch(/\.win\.lit\{[^}]*animation:flicker 4s/);
+    expect(css()).toMatch(/@media \(prefers-reduced-motion: reduce\)\{[^}]*\.win\.lit\{animation:none\}/);
   });
 });
 
@@ -234,11 +246,10 @@ describe('header wide', () => {
   };
   const orbs = [{ preset: 'online' }, { preset: 'health' }, { preset: 'lights' }];
 
-  it('shows stars, a larger title and three 72px orbs without the village', async () => {
+  it('shows the village, a larger title and three 72px orbs', async () => {
     const el = await mount(TAG, { variant: 'wide', outside: 'sensor.outside', orbs }, fakeHass({ states }));
-    expect(root(el).querySelectorAll('.house').length).toBe(0);
-    expect(root(el).querySelector('svg.village')).toBeNull();
-    expect(root(el).querySelectorAll('.star').length).toBe(5);
+    const village = root(el).querySelector('svg.village')!;
+    expect(village).not.toBeNull();
     const svgs = root(el).querySelectorAll('svg[role="img"]');
     expect(svgs.length).toBe(3);
     for (const s of Array.from(svgs)) expect(s.getAttribute('width')).toBe('72');
@@ -248,10 +259,21 @@ describe('header wide', () => {
     expect(root(el).querySelectorAll('.spin').length).toBe(0);
     for (const c of Array.from(root(el).querySelectorAll('circle[r="54"]'))) expect(c.getAttribute('stroke-width')).toBe('5');
     expect(root(el).querySelector('.orbitem .val')!.classList.contains('num')).toBe(true);
-    expect(CuestArcaneHeader.styles.map((x) => (x as { cssText: string }).cssText).join('')).toMatch(/\.orbitem \.val\{[^}]*font-family:Inter[^}]*font-weight:700[^}]*tabular-nums/);
-    expect(CuestArcaneHeader.styles.map((x) => (x as { cssText: string }).cssText).join('')).not.toMatch(/drop-shadow/);
+    expect(css()).toMatch(/\.orbitem \.val\{[^}]*font-family:Inter[^}]*font-weight:700[^}]*tabular-nums/);
+    expect(css()).not.toMatch(/drop-shadow/);
     expect(text(el)).toContain('Glow · 1 light on');
     expectClean(el);
+  });
+
+  it('slices the wide village from the bottom-left of a 170 px sky', async () => {
+    const el = await mount(TAG, { variant: 'wide' }, fakeHass({ states }));
+    const svg = root(el).querySelector('svg.village')!;
+    expect(svg.getAttribute('viewBox')).toBe('0 0 430 57');
+    expect(svg.getAttribute('preserveAspectRatio')).toBe('xMinYMax slice');
+    expect(svg.getAttribute('aria-hidden')).toBe('true');
+    expect(svg.getAttribute('shape-rendering')).toBe('crispEdges');
+    expect(css()).toMatch(/\.sky\.wide\{[^}]*min-height:170px/);
+    expect(root(el).querySelector('.scrim')).not.toBeNull();
   });
 
   it('shows the inside temperature too, like the phone header', async () => {
@@ -300,7 +322,6 @@ describe('registration', () => {
 describe('header scene', () => {
   type El = HTMLElement & { hass: unknown; updateComplete: Promise<boolean> };
   const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
-  const sceneCss = () => CuestArcaneHeader.styles.map((s) => (s as { cssText: string }).cssText).join('\n');
 
   it('draws a chimney always and smoke only while heating', async () => {
     const el = await mount<El>(TAG, { heating: 'sensor.h' }, fakeHass({ states: { 'sensor.h': st('1') } }));
@@ -318,6 +339,7 @@ describe('header scene', () => {
     expect(root(el).querySelector('.door.open')).not.toBeNull();
     expect(root(el).querySelector('.door.long')).toBeNull();
     expect(root(el).querySelector('.doorlight')).not.toBeNull();
+    expect(root(el).querySelector('.spill')).not.toBeNull();
     vi.advanceTimersByTime(4 * 60_000);
     await el.updateComplete;
     expect(root(el).querySelector('.door.open.long')).not.toBeNull();
@@ -332,18 +354,71 @@ describe('header scene', () => {
     expect(root(none).querySelector('.door.open')).toBeNull();
   });
 
+  it('places the door, smoke and robot at the scene anchors, in scene units', async () => {
+    const states = { 'sensor.h': st('1'), 'binary_sensor.d': st('off'), 'vacuum.r': st('docked') };
+    const el = await mount(TAG, { heating: 'sensor.h', door: 'binary_sensor.d', vacuum: 'vacuum.r' }, fakeHass({ states }));
+    const door = root(el).querySelector('svg.village rect.door')!;
+    expect([door.getAttribute('x'), door.getAttribute('y'), door.getAttribute('width'), door.getAttribute('height')]).toEqual(['25', '52', '5', '7']);
+    for (const s of Array.from(root(el).querySelectorAll('svg.village .smoke'))) {
+      expect(Math.abs(Number(s.getAttribute('x')) - 37)).toBeLessThanOrEqual(2);
+      expect(Number(s.getAttribute('y'))).toBeLessThan(33);
+    }
+    const robot = root(el).querySelector<SVGGElement>('svg.village g.robot')!;
+    expect(robot.getAttribute('style')).toMatch(/--roam:\s*44px/);
+    for (const r of Array.from(robot.querySelectorAll('rect'))) expect(Number(r.getAttribute('x'))).toBeGreaterThanOrEqual(20);
+  });
+
+  it('follows the sun: sun by day, moon and shooting stars at night', async () => {
+    for (const variant of ['phone', 'wide']) {
+      const day = await mount(TAG, { variant }, fakeHass({ states: DAY }));
+      expect(root(day).querySelector('g.sun'), variant).not.toBeNull();
+      const stars = Array.from(root(day).querySelectorAll('rect.star')).filter((r) => {
+        const g = r.closest('g[style*="opacity"]:not(.tw)') as SVGElement | null;
+        return !g || parseFloat(g.style.opacity) > 0;
+      });
+      expect(stars.length, variant).toBe(0);
+      expect(root(day).querySelectorAll('.shoot').length, variant).toBe(0);
+      const night = await mount(TAG, { variant }, fakeHass({ states: NIGHT }));
+      expect(root(night).querySelector('g.moon'), variant).not.toBeNull();
+      expect(root(night).querySelector('g.sun'), variant).toBeNull();
+      expect(root(night).querySelectorAll('.shoot').length, variant).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it('reads the sun from a configured entity and rejects a bad id', async () => {
+    const el = await mount(TAG, { sun: 'sun.other' }, fakeHass({ states: { 'sun.other': NIGHT['sun.sun'], ...DAY } }));
+    expect(root(el).querySelector('g.moon')).not.toBeNull();
+    const mk = (c: unknown) => () => (document.createElement(TAG) as unknown as CuestArcaneHeader).setConfig(c);
+    expect(mk({ sun: 'not an id' })).toThrow(/"sun"/);
+  });
+
+  it('falls back to the clock for an unusable sun, without a warning', async () => {
+    const el = await mount(TAG, {}, fakeHass({ states: { 'sun.sun': st('unavailable') } }));
+    expect(root(el).querySelector('.warn')).toBeNull();
+    expect(root(el).querySelector('svg.village')).not.toBeNull();
+    expectClean(el);
+  });
+
+  it('draws clouds for the weather and clears them when it turns sunny', async () => {
+    const w = (s: string) => fakeHass({ states: { 'weather.w': st(s), ...DAY } });
+    const el = await mount<El>(TAG, { weather: 'weather.w' }, w('cloudy'));
+    expect(root(el).querySelectorAll('g.cloud').length).toBe(6);
+    el.hass = w('sunny');
+    await el.updateComplete;
+    expect(root(el).querySelectorAll('g.cloud').length).toBe(0);
+  });
+
   it('lets the weather fall only for wet conditions', async () => {
     const w = (s: string) => fakeHass({ states: { 'weather.w': st(s) } });
     const mix = await mount(TAG, { weather: 'weather.w' }, w('snowy-rainy'));
-    expect(root(mix).querySelector('.weather.mix')).not.toBeNull();
-    expect(root(mix).querySelectorAll('.drop').length).toBeGreaterThan(0);
-    expect(root(mix).querySelectorAll('.flake').length).toBeGreaterThan(0);
+    expect(root(mix).querySelectorAll('svg.village .drop').length).toBeGreaterThan(0);
+    expect(root(mix).querySelectorAll('svg.village .flake').length).toBeGreaterThan(0);
     const dry = await mount(TAG, { weather: 'weather.w' }, w('partlycloudy'));
-    expect(root(dry).querySelector('.weather')).toBeNull();
+    expect(root(dry).querySelector('.drop, .flake, .flash')).toBeNull();
     const storm = await mount(TAG, { weather: 'weather.w' }, w('lightning-rainy'));
-    expect(root(storm).querySelector('.flash')).not.toBeNull();
+    expect(root(storm).querySelector('svg.village .flash')).not.toBeNull();
     const wide = await mount(TAG, { variant: 'wide', weather: 'weather.w' }, w('snowy'));
-    expect(root(wide).querySelectorAll('.weather.snow .flake').length).toBeGreaterThan(0);
+    expect(root(wide).querySelectorAll('svg.village .flake').length).toBeGreaterThan(0);
   });
 
   it('shows the robot per vacuum state', async () => {
@@ -356,15 +431,33 @@ describe('header scene', () => {
     expect(root(await mount(TAG, {}, fakeHass())).querySelector('.robot')).toBeNull();
   });
 
-  it('shows shooting stars on both variants', async () => {
-    expect(root(await mount(TAG, {}, fakeHass())).querySelectorAll('.shoot').length).toBeGreaterThanOrEqual(2);
-    expect(root(await mount(TAG, { variant: 'wide' }, fakeHass())).querySelectorAll('.shoot').length).toBeGreaterThanOrEqual(2);
+  it('accepts scene settings on wide without drawing the phone-only parts', async () => {
+    const states = { 'sensor.h': st('1'), 'binary_sensor.d': st('on'), 'vacuum.r': st('cleaning') };
+    const cfg = { heating: 'sensor.h', door: 'binary_sensor.d', vacuum: 'vacuum.r' };
+    const el = await mount(TAG, { variant: 'wide', ...cfg }, fakeHass({ states }));
+    for (const sel of ['.door', '.robot', '.smoke']) expect(root(el).querySelector(sel), sel).toBeNull();
+    expect(root(el).querySelector('.chimney')).not.toBeNull();
+    const phone = await mount(TAG, cfg, fakeHass({ states }));
+    expect(root(phone).querySelector('.chimney')).not.toBeNull();
   });
 
-  it('accepts scene settings on wide without drawing the village parts', async () => {
-    const states = { 'sensor.h': st('1'), 'binary_sensor.d': st('on'), 'vacuum.r': st('cleaning') };
-    const el = await mount(TAG, { variant: 'wide', heating: 'sensor.h', door: 'binary_sensor.d', vacuum: 'vacuum.r' }, fakeHass({ states }));
-    for (const sel of ['.door', '.robot', '.chimney', '.smoke']) expect(root(el).querySelector(sel), sel).toBeNull();
+  it('keeps the scene and its overlay nodes across the per-minute clock render', async () => {
+    const states = { 'binary_sensor.d': st('off'), 'vacuum.r': st('docked'), ...DAY };
+    const el = await mount<El>(TAG, { door: 'binary_sensor.d', vacuum: 'vacuum.r' }, fakeHass({ states }));
+    const memo = () => (el as unknown as { _scene?: { scene: unknown } })._scene?.scene;
+    const scene = memo();
+    const door = root(el).querySelector('.door');
+    const robot = root(el).querySelector('.robot');
+    const first = root(el).querySelector('svg.village > rect');
+    expect(scene).toBeDefined();
+    expect(text(el)).toContain('16:40');
+    vi.advanceTimersByTime(60_000);
+    await el.updateComplete;
+    expect(text(el)).toContain('16:41');
+    expect(memo()).toBe(scene);
+    expect(root(el).querySelector('.door')).toBe(door);
+    expect(root(el).querySelector('.robot')).toBe(robot);
+    expect(root(el).querySelector('svg.village > rect')).toBe(first);
   });
 
   it('re-renders when a scene mode changes, not on attribute churn', async () => {
@@ -377,23 +470,48 @@ describe('header scene', () => {
     el.hass = w('rainy', 2);
     await el.updateComplete;
     expect(spy).toHaveBeenCalled();
-    expect(root(el).querySelector('.weather.rain')).not.toBeNull();
+    expect(root(el).querySelector('svg.village .drop')).not.toBeNull();
   });
 
-  it('stops every scene animation under reduced motion', () => {
-    const reduced = sceneCss().split('prefers-reduced-motion').slice(1).join('');
-    for (const c of ['smoke', 'shoot', 'drop', 'flake', 'flash', 'robot', 'door']) expect(reduced, c).toMatch(new RegExp(`\\.${c}\\b[^{]*\\{[^}]*animation:none`));
+  it('re-renders for a whole degree of sun, not for a fraction', async () => {
+    for (const variant of ['phone', 'wide']) {
+      const el = await mount<El>(TAG, { variant }, fakeHass({ states: sun(15.2) }));
+      const spy = vi.spyOn(el as unknown as { render: () => unknown }, 'render');
+      el.hass = fakeHass({ states: sun(15.4) });
+      await el.updateComplete;
+      expect(spy, variant).not.toHaveBeenCalled();
+      el.hass = fakeHass({ states: sun(16.1) });
+      await el.updateComplete;
+      expect(spy, variant).toHaveBeenCalled();
+    }
+  });
+
+  it('stops or hides every scene animation under reduced motion', () => {
+    // The header's own block is the last one; the theme's comes first.
+    const blocks = [...css().matchAll(/@media \(prefers-reduced-motion: reduce\)\{(.*?)\n\s*\}/gs)];
+    expect(blocks.length).toBeGreaterThan(0);
+    const reduced = blocks[blocks.length - 1][1];
+    const rule = (sel: string, decl: string) =>
+      [...reduced.matchAll(/([^{}]+)\{([^}]*)\}/g)].some(([, sels, body]) => sels.split(',').map((x) => x.trim()).includes(sel) && body.includes(decl));
+    for (const c of ['.cloud', '.drop', '.flake', '.flash', '.tw', '.smoke', '.shoot', '.robot', '.win.lit', '.door']) expect(rule(c, 'animation:none'), c).toBe(true);
+    for (const c of ['.drop', '.flake', '.flash', '.shoot', '.smoke']) expect(rule(c, 'display:none'), c).toBe(true);
+    expect(rule('.door', 'transition:none')).toBe(true);
+  });
+
+  it('uses no CSS filters', () => {
+    expect(css()).not.toMatch(/filter:/);
   });
 
   it('rejects scene settings that are not entity ids', () => {
     const mk = (c: unknown) => () => (document.createElement(TAG) as unknown as CuestArcaneHeader).setConfig(c);
     expect(mk({ door: 'not an id' })).toThrow(/"door"/);
+    expect(mk({ sun: 'not an id' })).toThrow(/"sun"/);
   });
 });
 
 describe('shooting star timing', () => {
   it('sends one streak every 20 to 40 seconds, never on a regular beat', async () => {
-    const el = await mount(TAG, {}, fakeHass());
+    const el = await mount(TAG, {}, fakeHass({ states: NIGHT }));
     const shoots = Array.from(root(el).querySelectorAll<HTMLElement>('.shoot'));
     const durs = new Set(shoots.map((s) => s.style.animationDuration));
     expect(durs.size).toBe(1);

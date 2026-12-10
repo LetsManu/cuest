@@ -296,3 +296,111 @@ describe('registration', () => {
     expect(cards[0].name).toBe('Cuest header');
   });
 });
+
+describe('header scene', () => {
+  type El = HTMLElement & { hass: unknown; updateComplete: Promise<boolean> };
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+  const sceneCss = () => CuestArcaneHeader.styles.map((s) => (s as { cssText: string }).cssText).join('\n');
+
+  it('draws a chimney always and smoke only while heating', async () => {
+    const el = await mount<El>(TAG, { heating: 'sensor.h' }, fakeHass({ states: { 'sensor.h': st('1') } }));
+    expect(root(el).querySelector('.chimney')).not.toBeNull();
+    expect(root(el).querySelectorAll('.smoke').length).toBe(3);
+    el.hass = fakeHass({ states: { 'sensor.h': st('0') } });
+    await el.updateComplete;
+    expect(root(el).querySelector('.chimney')).not.toBeNull();
+    expect(root(el).querySelectorAll('.smoke').length).toBe(0);
+  });
+
+  it('opens the door with light and turns it ember after five minutes', async () => {
+    const door = { 'binary_sensor.d': { state: 'on', last_changed: ago(60_000), attributes: {} } };
+    const el = await mount<El>(TAG, { door: 'binary_sensor.d' }, fakeHass({ states: door }));
+    expect(root(el).querySelector('.door.open')).not.toBeNull();
+    expect(root(el).querySelector('.door.long')).toBeNull();
+    expect(root(el).querySelector('.doorlight')).not.toBeNull();
+    vi.advanceTimersByTime(4 * 60_000);
+    await el.updateComplete;
+    expect(root(el).querySelector('.door.open.long')).not.toBeNull();
+  });
+
+  it('keeps the door closed when the sensor is off or not configured', async () => {
+    const off = await mount(TAG, { door: 'binary_sensor.d' }, fakeHass({ states: { 'binary_sensor.d': st('off') } }));
+    expect(root(off).querySelector('.door')).not.toBeNull();
+    expect(root(off).querySelector('.door.open')).toBeNull();
+    expect(root(off).querySelector('.doorlight')).toBeNull();
+    const none = await mount(TAG, {}, fakeHass({ states: lights(1) }));
+    expect(root(none).querySelector('.door.open')).toBeNull();
+  });
+
+  it('lets the weather fall only for wet conditions', async () => {
+    const w = (s: string) => fakeHass({ states: { 'weather.w': st(s) } });
+    const mix = await mount(TAG, { weather: 'weather.w' }, w('snowy-rainy'));
+    expect(root(mix).querySelector('.weather.mix')).not.toBeNull();
+    expect(root(mix).querySelectorAll('.drop').length).toBeGreaterThan(0);
+    expect(root(mix).querySelectorAll('.flake').length).toBeGreaterThan(0);
+    const dry = await mount(TAG, { weather: 'weather.w' }, w('partlycloudy'));
+    expect(root(dry).querySelector('.weather')).toBeNull();
+    const storm = await mount(TAG, { weather: 'weather.w' }, w('lightning-rainy'));
+    expect(root(storm).querySelector('.flash')).not.toBeNull();
+    const wide = await mount(TAG, { variant: 'wide', weather: 'weather.w' }, w('snowy'));
+    expect(root(wide).querySelectorAll('.weather.snow .flake').length).toBeGreaterThan(0);
+  });
+
+  it('shows the robot per vacuum state', async () => {
+    const r = (s: string) => mount(TAG, { vacuum: 'vacuum.r' }, fakeHass({ states: { 'vacuum.r': st(s) } }));
+    expect(root(await r('cleaning')).querySelector('.robot.roam')).not.toBeNull();
+    expect(root(await r('returning')).querySelector('.robot.return')).not.toBeNull();
+    expect(root(await r('docked')).querySelector('.robot.park')).not.toBeNull();
+    expect(root(await r('error')).querySelector('.robot.error')).not.toBeNull();
+    expect(root(await r('unavailable')).querySelector('.robot')).toBeNull();
+    expect(root(await mount(TAG, {}, fakeHass())).querySelector('.robot')).toBeNull();
+  });
+
+  it('shows shooting stars on both variants', async () => {
+    expect(root(await mount(TAG, {}, fakeHass())).querySelectorAll('.shoot').length).toBeGreaterThanOrEqual(2);
+    expect(root(await mount(TAG, { variant: 'wide' }, fakeHass())).querySelectorAll('.shoot').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('accepts scene settings on wide without drawing the village parts', async () => {
+    const states = { 'sensor.h': st('1'), 'binary_sensor.d': st('on'), 'vacuum.r': st('cleaning') };
+    const el = await mount(TAG, { variant: 'wide', heating: 'sensor.h', door: 'binary_sensor.d', vacuum: 'vacuum.r' }, fakeHass({ states }));
+    for (const sel of ['.door', '.robot', '.chimney', '.smoke']) expect(root(el).querySelector(sel), sel).toBeNull();
+  });
+
+  it('re-renders when a scene mode changes, not on attribute churn', async () => {
+    const w = (s: string, t: number) => fakeHass({ states: { 'weather.w': st(s, { temperature: t }) } });
+    const el = await mount<El>(TAG, { weather: 'weather.w' }, w('cloudy', 1));
+    const spy = vi.spyOn(el as unknown as { render: () => unknown }, 'render');
+    el.hass = w('cloudy', 2);
+    await el.updateComplete;
+    expect(spy).not.toHaveBeenCalled();
+    el.hass = w('rainy', 2);
+    await el.updateComplete;
+    expect(spy).toHaveBeenCalled();
+    expect(root(el).querySelector('.weather.rain')).not.toBeNull();
+  });
+
+  it('stops every scene animation under reduced motion', () => {
+    const reduced = sceneCss().split('prefers-reduced-motion').slice(1).join('');
+    for (const c of ['smoke', 'shoot', 'drop', 'flake', 'flash', 'robot', 'door']) expect(reduced, c).toMatch(new RegExp(`\\.${c}\\b[^{]*\\{[^}]*animation:none`));
+  });
+
+  it('rejects scene settings that are not entity ids', () => {
+    const mk = (c: unknown) => () => (document.createElement(TAG) as unknown as CuestArcaneHeader).setConfig(c);
+    expect(mk({ door: 'not an id' })).toThrow(/"door"/);
+  });
+});
+
+describe('shooting star timing', () => {
+  it('sends one streak every 20 to 40 seconds, never on a regular beat', async () => {
+    const el = await mount(TAG, {}, fakeHass());
+    const shoots = Array.from(root(el).querySelectorAll<HTMLElement>('.shoot'));
+    const durs = new Set(shoots.map((s) => s.style.animationDuration));
+    expect(durs.size).toBe(1);
+    const period = parseFloat([...durs][0]);
+    const delays = shoots.map((s) => parseFloat(s.style.animationDelay)).sort((a, b) => a - b);
+    const gaps = delays.map((d, i) => (i + 1 < delays.length ? delays[i + 1] : delays[0] + period) - d);
+    for (const g of gaps) expect(g).toBeGreaterThanOrEqual(20), expect(g).toBeLessThanOrEqual(40);
+    expect(new Set(gaps).size).toBeGreaterThan(1);
+  });
+});

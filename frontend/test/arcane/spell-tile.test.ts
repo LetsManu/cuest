@@ -529,3 +529,66 @@ describe('navigate and hold_action', () => {
     expect(mk({ entity: 'light.a', hold_action: 'x' })).toThrow(/hold_action/);
   });
 });
+
+describe('spell tile spin and glow', () => {
+  type El = HTMLElement & { hass: unknown };
+  const wash = (s: string, extra: Record<string, ReturnType<typeof st>> = {}) =>
+    fakeHass({ states: { 'sensor.w': st('Wäscht'), 'sensor.s': st(s), ...extra } });
+
+  it('spins the icon while the matched entity is in a listed state', async () => {
+    const cfg = { entity: 'sensor.w', icon: 'mdi:washing-machine', variant: 'wide', spin: { entity: 'sensor.s', state: ['running', 'rinsing'] } };
+    const el = await mount<El>(TAG, cfg, wash('running'));
+    expect(root(el).querySelector('.glyph.spinning')).not.toBeNull();
+    el.hass = wash('end');
+    await done(el);
+    expect(root(el).querySelector('.glyph.spinning')).toBeNull();
+  });
+
+  it('spin defaults to the tile entity and accepts a single state string', async () => {
+    const el = await mount(TAG, { entity: 'switch.x', icon: 'mdi:fan', spin: { state: 'on' } }, one('switch.x', st('on')));
+    expect(root(el).querySelector('.glyph.spinning')).not.toBeNull();
+  });
+
+  it('glows while the glow entity matches', async () => {
+    const h = (g: string) => fakeHass({ states: { 'sensor.w': st('Aus'), 'binary_sensor.g': st(g) } });
+    const el = await mount<El>(TAG, { entity: 'sensor.w', variant: 'wide', glow: { entity: 'binary_sensor.g', state: 'on' } }, h('on'));
+    expect(tile(el).classList.contains('glowing')).toBe(true);
+    el.hass = h('off');
+    await done(el);
+    expect(tile(el).classList.contains('glowing')).toBe(false);
+  });
+
+  it('ignores spin and glow entities that do not exist', async () => {
+    const cfg = { entity: 'sensor.w', icon: 'mdi:washing-machine', variant: 'wide', spin: { entity: 'sensor.nope', state: 'on' }, glow: { entity: 'sensor.nope', state: 'on' } };
+    const el = await mount(TAG, cfg, wash('x'));
+    expect(root(el).querySelector('.spinning')).toBeNull();
+    expect(root(el).querySelector('.glowing')).toBeNull();
+    expect(root(el).querySelector('.warn')).toBeNull();
+    expectClean(el);
+  });
+
+  it('rejects a spin without state', () => {
+    const mk = (c: unknown) => () => (document.createElement(TAG) as unknown as CuestSpellTile).setConfig(c);
+    expect(mk({ entity: 'sensor.w', spin: { entity: 'sensor.s' } })).toThrow(/"spin" needs a "state"/);
+    expect(mk({ entity: 'sensor.w', glow: 'on' })).toThrow(/"glow"/);
+  });
+
+  it('stops spin and glow under reduced motion', () => {
+    const reduced = css().split('prefers-reduced-motion').slice(1).join('');
+    expect(reduced).toMatch(/\.spinning[^{]*\{[^}]*animation:\s*none/);
+    expect(reduced).toMatch(/\.glowing[^{]*\{[^}]*animation:\s*none/);
+  });
+});
+
+describe('spell tile glow without an entity', () => {
+  it('updates the glow of a call-service tile when the glow entity changes', async () => {
+    type El = HTMLElement & { hass: unknown };
+    const h = (g: string) => fakeHass({ states: { 'binary_sensor.g': st(g) } });
+    const cfg = { name: 'Erledigt', variant: 'wide', tap_action: { action: 'call-service', service: 'script.turn_on' }, glow: { entity: 'binary_sensor.g', state: 'on' } };
+    const el = await mount<El>(TAG, cfg, h('off'));
+    expect(tile(el).classList.contains('glowing')).toBe(false);
+    el.hass = h('on');
+    await done(el);
+    expect(tile(el).classList.contains('glowing')).toBe(true);
+  });
+});

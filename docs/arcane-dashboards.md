@@ -105,6 +105,15 @@ on: none on gives none lit, otherwise at least 1 and at most 5 lit. The clock
 uses Home Assistant's time zone, or the browser's when your profile's time
 zone setting says so. The `phone` and `wide` variants show `outside` and `inside`.
 
+The village can also show what the house is doing. The big house always has a
+chimney and a (closed) front door, and a shooting star crosses the sky every
+half minute or so. Smoke follows `heating`, or any thermostat that reports
+heating when `heating` is not set; the door, the weather and the robot follow
+their own entities. Smoke, the door and the robot belong to the village, so the `wide`
+variant accepts those settings but does not draw them; weather falls in both.
+Motion stops when the device asks for reduced motion: the door is still drawn
+open and the robot still sits where it is.
+
 The same card also draws page titles (`variant: title`, 28 px, for example
 "Spells") and section headings (`variant: section`, 18 px, for example
 "Scenes") in the Arcane look. Use them instead of Home Assistant's `heading`
@@ -118,6 +127,10 @@ or dark Home Assistant theme. These two variants need `title`, take an optional
 | `mood` | `the house is happy` | Line under the heading. |
 | `outside` | none | Temperature entity (`sensor.*` or `climate.*`). Shown as "{t} outside". The line is left out when the entity is missing or has no number. |
 | `inside` | none | Same, shown as "{t} inside". |
+| `heating` | none | Chimney smoke while this entity is `on`, `heat`, `heating` or a number above 0 (for example a "rooms heating" count). Not set: smoke while any thermostat reports `hvac_action: heating`. |
+| `door` | none | Front door (`binary_sensor`). Open (`on`/`open`): the door swings open with warm light; after 5 minutes open the light turns ember. |
+| `weather` | none | `weather.*` entity. `rainy`/`hail` rain, `pouring` heavy rain, `snowy` snow, `snowy-rainy` both, `lightning-rainy` rain with flashes, `lightning` flashes; anything else stays clear. |
+| `vacuum` | none | `vacuum.*` entity. A little robot roams the ground while `cleaning`, drives home while `returning`, parks by the door when `docked`, `idle` or `paused`, and blinks ember on `error`. Hidden while unavailable. |
 | `variant` | `phone` | `phone` (210 px tall village), `wide` (heading and orbs side by side), `title` (page title) or `section` (section heading). |
 | `orbs` | none | Only with `variant: wide`. Up to 4 orb items, same options as in `cuest-orb-card`. |
 | `link` | none | Only with `variant: title` or `section`: `name` and `path`, shown as a link on the right, for example `{ name: Home, path: /system-ok/ok }`. |
@@ -127,6 +140,10 @@ type: custom:cuest-arcane-header
 title: Cuest Home
 outside: sensor.cuest_outside_temperature  # replace entity id
 inside: sensor.climate_sensor_temperature
+heating: sensor.rooms_heating          # replace entity ids
+door: binary_sensor.front_door_contact
+weather: weather.forecast_home
+vacuum: vacuum.robot
 ```
 
 ### cuest-orb-card
@@ -364,6 +381,8 @@ or what `hold_action` says.
 | `state_text` | the state | `wide` only: replaces the state text. |
 | `tap_action` | toggle for light, switch, input_boolean and fan; activate for scene and script; press for button; otherwise more-info | `action`: `toggle`, `call-service`, `more-info`, `navigate` or `none`. With `navigate`: `navigation_path`, a path starting with `/` (for example `/config/automation/edit/<id>`). With `call-service`: `service` and optional `data`. A `tap_action` without `action` toggles a light, switch, input_boolean or fan tile; for any other tile, or with a `service`, `action` is required. |
 | `hold_action` | more-info | `action`: `more-info`, `navigate` (with `navigation_path`) or `none`. |
+| `spin` | none | `state` (text or list) and optional `entity` (default: the tile's). The icon turns slowly while that entity is in one of the states. `wide` and `scene` tiles need an `icon` for this. |
+| `glow` | none | Same shape. The tile glows gold while matched. |
 
 ```yaml
 type: custom:cuest-spell-tile
@@ -371,6 +390,17 @@ variant: icon
 entity: light.alle_lichter_im_haus
 name: All lights
 icon: bulb
+```
+
+A washer that spins while washing and glows until the laundry is taken out:
+
+```yaml
+type: custom:cuest-spell-tile
+variant: wide
+entity: sensor.washer_status            # replace entity ids
+icon: mdi:washing-machine
+spin: { entity: sensor.washer_current_status, state: [running, rinsing, spinning] }
+glow: { entity: binary_sensor.laundry_waiting, state: "on" }
 ```
 
 ### cuest-stamina-card

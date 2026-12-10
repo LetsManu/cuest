@@ -42,7 +42,33 @@ interface TileConfig {
   state_text?: string;
   tap_action?: TapAction;
   hold_action?: Hold;
+  spin?: Match;
+  glow?: Match;
 }
+
+/** A state match on the tile's own entity or another one (spin / glow). */
+interface Match {
+  entity?: string;
+  state: string[];
+}
+
+/** True while the match's entity (default: the tile's) exists and is in one of the listed states. */
+export function matches(h: HomeAssistant, m: Match | undefined, fallback?: string): boolean {
+  const id = m ? m.entity ?? fallback : undefined;
+  const s = id ? h.states[id] : undefined;
+  return !!m && !!s && m.state.includes(s.state);
+}
+
+const readMatch = (x: unknown, key: 'spin' | 'glow'): Match | undefined => {
+  if (x === undefined || x === null) return undefined;
+  if (!isObject(x)) throw new ConfigError(`${TAG}: "${key}" must be an object with state and an optional entity`);
+  const where = `${TAG}: "${key}"`;
+  const entity = v.entity(x, 'entity', where);
+  const st = x.state;
+  const state = typeof st === 'string' ? [st] : Array.isArray(st) && st.every((y) => typeof y === 'string') ? (st as string[]) : [];
+  if (!state.length || state.some((y) => !y)) throw new ConfigError(`${TAG}: "${key}" needs a "state" (text or a list of text)`);
+  return entity ? { entity, state } : { state };
+};
 
 const str = (x: unknown): string => (typeof x === 'string' ? x.trim() : '');
 
@@ -93,6 +119,9 @@ export class CuestSpellTile extends ArcaneCard<TileConfig> {
       .glyph{flex:none;display:flex;align-items:center;justify-content:center}
       ha-icon.glyph{--mdc-icon-size:24px;width:24px;height:24px}
       .note{margin:6px 0 0;font-size:12px;color:${u(A.soft)}}
+      .glyph.spinning{animation:spin 2.4s linear infinite}
+      .tile.glowing{border-color:${u(A.gold)};animation:glow 3s ease-in-out infinite}
+      @media (prefers-reduced-motion: reduce){.glyph.spinning,.tile.glowing{animation:none}}
     `,
   ];
 
@@ -122,6 +151,10 @@ export class CuestSpellTile extends ArcaneCard<TileConfig> {
     }
     const st = v.str(raw, 'state_text', TAG);
     if (st) cfg.state_text = st;
+    const spin = readMatch(raw.spin, 'spin');
+    if (spin) cfg.spin = spin;
+    const glow = readMatch(raw.glow, 'glow');
+    if (glow) cfg.glow = glow;
     const ta = raw.tap_action;
     if (ta !== undefined && ta !== null) {
       if (!isObject(ta)) throw new ConfigError(`${TAG}: "tap_action" must be an object`);
@@ -171,9 +204,11 @@ export class CuestSpellTile extends ArcaneCard<TileConfig> {
   }
 
   protected signature(h: HomeAssistant): string {
-    const s = this.config.entity ? h.states[this.config.entity] : undefined;
-    if (!s) return '';
-    return JSON.stringify([s.state, s.attributes.brightness, s.attributes.friendly_name, this.groupOn(h, s)]);
+    const c = this.config;
+    const s = c.entity ? h.states[c.entity] : undefined;
+    const motion = [matches(h, c.spin, c.entity), matches(h, c.glow, c.entity)];
+    if (!s) return JSON.stringify([null, ...motion]);
+    return JSON.stringify([s.state, s.attributes.brightness, s.attributes.friendly_name, this.groupOn(h, s), ...motion]);
   }
 
   disconnectedCallback(): void {
@@ -308,11 +343,12 @@ export class CuestSpellTile extends ArcaneCard<TileConfig> {
     return 'spark';
   }
 
-  private glyph(size: number): TemplateResult {
+  private glyph(size: number, spinning: boolean): TemplateResult {
     const icon = this.config.icon ?? this.defaultIcon();
     const color = this.config.tone === 'green' ? A.greenIcon : undefined;
-    if (isTileIcon(icon)) return html`<span class="glyph">${tileIcon(icon as TileIcon, size, color ?? ICON_COLOR[icon as TileIcon])}</span>`;
-    return html`<ha-icon class="glyph" icon="${icon}" aria-hidden="true" style="color:${color ?? A.goldText}"></ha-icon>`;
+    const cls = spinning ? 'glyph spinning' : 'glyph';
+    if (isTileIcon(icon)) return html`<span class="${cls}">${tileIcon(icon as TileIcon, size, color ?? ICON_COLOR[icon as TileIcon])}</span>`;
+    return html`<ha-icon class="${cls}" icon="${icon}" aria-hidden="true" style="color:${color ?? A.goldText}"></ha-icon>`;
   }
 
   protected render(): TemplateResult | typeof nothing {
@@ -329,10 +365,11 @@ export class CuestSpellTile extends ArcaneCard<TileConfig> {
     const pressed = id && this.effective() === 'toggle' ? (lit ? 'true' : 'false') : null;
     const aria = parts ? `${label}, ${plain(parts)}` : label;
     const size = cfg.variant === 'scene' ? 20 : 24;
-    const cls = ['tile', cfg.variant, lit ? 'lit' : '', cfg.tone === 'green' ? 'green' : ''].filter(Boolean).join(' ');
+    const glowing = matches(h, cfg.glow, id);
+    const cls = ['tile', cfg.variant, lit ? 'lit' : '', cfg.tone === 'green' ? 'green' : '', glowing ? 'glowing' : ''].filter(Boolean).join(' ');
     return html`<button type="button" class="${cls}" aria-label="${aria}" aria-pressed="${pressed ?? nothing}" aria-disabled="${this._busy ? 'true' : nothing}"
         @click=${() => this.tap()} @pointerdown=${() => this.down()} @pointerup=${() => this.up()} @keydown=${() => (this._held = false)} @pointerleave=${() => this.cancel()} @pointercancel=${() => this.cancel()} @contextmenu=${(e: Event) => e.preventDefault()}>
-        ${cfg.variant === 'icon' || cfg.icon ? this.glyph(size) : nothing}
+        ${cfg.variant === 'icon' || cfg.icon ? this.glyph(size, matches(h, cfg.spin, id)) : nothing}
         <span class="text"><span class="name">${label}</span>${parts ? html`<span class="state">${parts.pre}${parts.n === undefined ? nothing : html`<span class="num">${parts.n}</span>`}${parts.post}</span>` : nothing}</span>
       </button>${this._note ? html`<p class="note" role="status">${C.spellFailed}</p>` : nothing}`;
   }

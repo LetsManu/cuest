@@ -93,6 +93,9 @@ const R = rect;
 const note = (x: number, y: number, fill: string, k = '') =>
   `<g class="note${k ? ' ' + k : ''}" fill="${fill}">${R(x, y, 2, 2, fill)}${R(x + 1, y - 3, 1, 3, fill)}${R(x + 2, y - 3, 1, 1, fill)}</g>`;
 
+/** The sleeping bard's "z": a 5×5 pixel Z beside his hat. */
+const ZZ = '#CFC8DB';
+
 const HANDS_A: [number, number][] = [[14, 12], [6, 15]];
 const HANDS_B: [number, number][] = [[14, 12], [6, 17]];
 
@@ -100,18 +103,18 @@ function bard(pose: Pose): string {
   if (pose === 'sleep' || pose === 'failed') {
     return (
       draw(grid(true, 2, [[6, 18], [13, 17]])) +
-      `<g class="zz" fill="#CFC8DB">${R(15, 2, 3, 1, '#CFC8DB')}${R(16, 3, 1, 1, '#CFC8DB')}${R(15, 4, 3, 1, '#CFC8DB')}</g>`
+      `<g class="zz" fill="${ZZ}">${R(16, 2, 5, 1, ZZ)}${R(19, 3, 1, 1, ZZ)}${R(18, 4, 1, 1, ZZ)}${R(17, 5, 1, 1, ZZ)}${R(16, 6, 5, 1, ZZ)}</g>`
     );
   }
   const a = draw(grid(false, 0, HANDS_A));
   if (pose === 'play') {
     return (
       `<g class="strum-a">${a}</g><g class="strum-b">${draw(grid(false, 0, HANDS_B))}</g>` +
-      note(18, 4, '#F7D27A') + note(20, 8, '#B98CFF', 'd2') + note(16, 1, '#8FDCFF', 'd3')
+      note(19, 8, '#F7D27A') + note(22, 12, '#B98CFF', 'd2') + note(20, 16, '#8FDCFF', 'd3')
     );
   }
-  if (pose === 'wake') return a + note(18, 5, '#F7D27A');
-  return a + note(16, 2, '#F7D27A') + note(19, 6, '#7FD17E', 'd2') + note(21, 1, '#F7D27A', 'd3') + note(13, 0, '#FFB27A', 'd2');
+  if (pose === 'wake') return a + note(20, 9, '#F7D27A');
+  return a + note(19, 8, '#F7D27A') + note(22, 11, '#7FD17E', 'd2') + note(20, 15, '#F7D27A', 'd3') + note(25, 14, '#FFB27A', 'd2');
 }
 
 /** Escapes a string for use inside a double-quoted attribute. */
@@ -162,17 +165,19 @@ export function bardScene(pose: Pose, cover: string | null): string {
 const STAGE = '.stage';
 
 /**
- * Keyframes and classes for the scene. Every animation is stepped and moves by whole units; the second strumming frame
- * is hidden unless animated, so reduced motion leaves one still picture.
+ * Keyframes and classes for the scene. Every animation is stepped and moves by whole units per step; the second
+ * strumming frame is hidden unless animated, so reduced motion leaves one still picture. Notes and the "z" start low
+ * enough that their whole rise stays inside the 64×30 scene.
  */
 export const BARD_CSS: string =
   `${STAGE} .strum-a{animation:bd-fr .6s steps(1) infinite}` +
   `${STAGE} .strum-b{opacity:0;animation:bd-fr .6s steps(1) infinite reverse}` +
   '@keyframes bd-fr{0%{opacity:1}50%{opacity:0}}' +
-  `${STAGE} .note{animation:bd-rise 2.4s steps(6) infinite}` +
+  `${STAGE} .note{animation:bd-rise 2.4s steps(4) infinite}` +
   `${STAGE} .note.d2{animation-delay:-.8s}${STAGE} .note.d3{animation-delay:-1.6s}` +
-  `${STAGE} .zz{animation:bd-rise 3s steps(5) infinite}` +
-  '@keyframes bd-rise{0%{transform:translate(0,0);opacity:1}100%{transform:translate(5px,-16px);opacity:0}}' +
+  '@keyframes bd-rise{0%{transform:translate(0,0);opacity:1}100%{transform:translate(4px,-8px);opacity:0}}' +
+  `${STAGE} .zz{animation:bd-drift 3s steps(2) infinite}` +
+  '@keyframes bd-drift{0%{transform:translate(0,0);opacity:1}100%{transform:translate(2px,-4px);opacity:0}}' +
   `${STAGE} .flame{animation:bd-flame .5s steps(2) infinite}` +
   '@keyframes bd-flame{50%{transform:translateY(-1px)}}' +
   `@media (prefers-reduced-motion: reduce){${STAGE} *{animation:none!important}}`;

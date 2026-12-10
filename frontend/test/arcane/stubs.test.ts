@@ -9,7 +9,7 @@ afterEach(() => {
 type Stubbed = { getStubConfig(h?: unknown): Record<string, unknown> };
 const stubOf = (tag: string, h?: unknown) => (customElements.get(tag) as unknown as Stubbed).getStubConfig(h);
 
-const ENTITY_CARDS = ['cuest-trail-card', 'cuest-rune-gauge', 'cuest-bard-card', 'cuest-spell-tile'];
+const ENTITY_CARDS = ['cuest-trail-card', 'cuest-rune-gauge', 'cuest-bard-card', 'cuest-spell-tile', 'cuest-laundry-card'];
 
 describe('card picker stubs', () => {
   it.each(ENTITY_CARDS)('%s: an empty house gives a valid config that shows the friendly missing panel', async (tag) => {
@@ -33,10 +33,10 @@ describe('card picker stubs', () => {
 });
 
 describe('card picker names', () => {
-  it('all eleven cards carry the Cuest prefix, once each', () => {
+  it('all twelve cards carry the Cuest prefix, once each', () => {
     const ours = (window.customCards ?? []).filter((c) => c.type.startsWith('cuest-') && c.type !== 'cuest-card');
-    expect(ours).toHaveLength(11);
+    expect(ours).toHaveLength(12);
     for (const c of ours) expect(c.name, c.type).toMatch(/^Cuest [a-z]/);
-    expect(new Set(ours.map((c) => c.name)).size).toBe(11);
+    expect(new Set(ours.map((c) => c.name)).size).toBe(12);
   });
 });

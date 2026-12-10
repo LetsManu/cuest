@@ -14,7 +14,7 @@
 
 - Card tag `cuest-laundry-card`; card-picker name `Cuest laundry`; description `A pixel washing machine that acts out its phase.`
 - Phase keys exactly: `weigh`, `wash`, `spin`, `dry`, `cool`, `pause`, `done`, `error`, `off`. Active phases: `weigh`, `wash`, `spin`, `dry`, `cool`.
-- Default state map (LG ThinQ): weigh=`detecting`; wash=`running`,`rinsing`,`initial`,`steam_softening`,`refreshing`; spin=`spinning`; dry=`drying`; cool=`cool_down`; pause=`pause`,`rinse_hold`,`reserved`; done=`end`; error=`error`; everything else (incl. `unknown`, `unavailable`, `power_off`, `sleep`) = `off`.
+- Default state map (LG ThinQ): weigh=`detecting`; wash=`running`,`rinsing`,`steam_softening`,`refreshing`; spin=`spinning`; dry=`drying`; cool=`cool_down`; pause=`pause`,`rinse_hold`,`reserved`; done=`end`; error=`error`; everything else (incl. `initial` (standby), `unknown`, `unavailable`, `power_off`, `sleep`) = `off`.
 - Config keys: `entity` (required), `name`, `finish`, `total`, `phases` (map state → phase key; unknown phase key → ConfigError).
 - Pixel-true: all sprite x/y/width/height are integers; motion uses `steps()` timing and whole-unit translates only; no CSS `rotate`, no `filter:` anywhere in the card's CSS.
 - `@media (prefers-reduced-motion: reduce)` stops every sprite animation (picture stays).

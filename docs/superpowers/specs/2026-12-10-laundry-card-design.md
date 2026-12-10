@@ -28,20 +28,20 @@ The Laundry section of Cuest Home shows the washer-dryer as a spell tile whose i
 | Phase key | Default LG states | Look |
 |---|---|---|
 | `weigh` | `detecting` | Drum contents rock gently back and forth; a small scale glyph above the machine; display fills bar by bar. |
-| `wash` | `running`, `rinsing`, `initial`, `steam_softening`, `refreshing` | Water in the window with a moving wave line, laundry tumbling, bubbles rising. |
+| `wash` | `running`, `rinsing`, `steam_softening`, `refreshing` | Water in the window with a moving wave line, laundry tumbling, bubbles rising. |
 | `spin` | `spinning` | Laundry pressed to the drum wall, turning fast; machine shakes by one pixel; motion lines at both sides. |
 | `dry` | `drying` | No water, warm orange tint, laundry tumbling slowly, heat pixels rising above. |
 | `cool` | `cool_down` | Blue tint, slow tumble, frost sparkles above. |
 | `pause` | `pause`, `rinse_hold`, `reserved` | Everything still; display shows a blinking pause sign. |
 | `done` | `end` | Door open to the left, laundry resting at the bottom, sparkles; card turns the well-done green. |
 | `error` | `error` | Everything still; display blinks red; card border red. |
-| `off` | `power_off`, `sleep`, anything else, unknown, unavailable | Machine dimmed and still. |
+| `off` | `initial` (standby), `power_off`, `sleep`, anything else, unknown, unavailable | Machine dimmed and still. |
 
 Active phases (`weigh`, `wash`, `spin`, `dry`, `cool`) give the card the gold border, like a lit tile.
 
 ## Card content
 
-- Machine sprite at about 112 px, left.
+- Machine sprite at 102 px (exactly 3 px per art pixel), left.
 - Name (config `name`, else the entity's friendly name).
 - Phase name: HA's own translated state of the phase entity (`hass.formatEntityState`), so it follows HA's language; raw state as fallback. Coloured per phase.
 - Meta line, English like the other Arcane cards, times in HA's time zone and locale:

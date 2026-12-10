@@ -10,3 +10,4 @@ import './rooms';
 import './stamina';
 import './bard';
 import './spell-tile';
+import './laundry';

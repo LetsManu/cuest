@@ -9,7 +9,7 @@ DOC = Path(__file__).parent.parent / "docs" / "arcane-dashboards.md"
 TAGS = {
     "cuest-arcane-header", "cuest-orb-card", "cuest-trail-card", "cuest-rune-gauge",
     "cuest-quest-board", "cuest-allies-card", "cuest-hero-card", "cuest-rooms-card",
-    "cuest-bard-card", "cuest-spell-tile", "cuest-stamina-card",
+    "cuest-bard-card", "cuest-spell-tile", "cuest-stamina-card", "cuest-laundry-card",
 }
 BLOCK = re.compile(r"```yaml\n(.*?)```", re.S)
 
@@ -71,7 +71,7 @@ FILES = {
     "cuest-quest-board": "quest-board.ts", "cuest-allies-card": "allies.ts",
     "cuest-hero-card": "hero.ts", "cuest-rooms-card": "rooms.ts",
     "cuest-bard-card": "bard.ts", "cuest-spell-tile": "spell-tile.ts",
-    "cuest-stamina-card": "stamina.ts",
+    "cuest-stamina-card": "stamina.ts", "cuest-laundry-card": "laundry.ts",
 }
 EXTRA = {"type", "grid_options"}
 CALL = re.compile(r"(?:v\.\w+|strings)\(\s*\w+,\s*'(\w+)'([^;]*?)\)")

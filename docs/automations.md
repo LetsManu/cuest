@@ -751,7 +751,9 @@ Import URL:
 
 When everyone in **People** has been away for **Away for** (5 minutes), the
 **Lights** go off, and so do the switches and media players in **Also turn
-off** (a coffee machine, the TV). If a window or door in **Windows** is still
+off** (a coffee machine, the TV) that are still on. Something already off,
+in standby or unavailable is left alone: some TVs treat "off" as the power
+button and would switch on. If a window or door in **Windows** is still
 open, your phones get "Lights are off. Still open: Küche Fenster." With every
 window closed, no message is sent. A sensor that is `unavailable` does not
 count as open.
@@ -759,6 +761,12 @@ count as open.
 There are no quiet hours here: you just left, so you want to know at once,
 whatever the time. A light or switch that does not answer does not stop the
 window message.
+
+It runs once per leave. A phone that drops to `unknown` for a moment while you
+are out (the Companion app reconnecting on mobile data) does not count as
+leaving again: the blueprint only runs when the number of people home
+(`zone.home`) changed since its last run, so it runs again only after someone
+came home.
 
 **Without Cuest and with Cuest:** this blueprint does the same either way.
 

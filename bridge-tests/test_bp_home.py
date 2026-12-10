@@ -439,3 +439,55 @@ async def test_smoke_german_wording(blueprints, freezer) -> None:
         ("Rauchalarm", "Rauch: Feuermelder Rauch. Licht ist an. Raus hier."),
         ("Entwarnung", "Feuermelder Rauch: kein Rauch mehr."),
     ]
+
+
+async def test_leaving_runs_once_while_a_phone_flickers(blueprints, freezer) -> None:
+    """A phone that drops to unknown for a second must not count as a new leave."""
+    hass = blueprints
+    from homeassistant.setup import async_setup_component
+    assert await async_setup_component(hass, "zone", {})
+    phone, off, _ = await _leaving(hass, freezer)
+    await _open(hass, KUECHE)
+    await _away(hass, freezer, "2026-12-08 11:00")
+    await at(hass, freezer, "2026-12-08 11:05")
+    assert len(off) == 1 and len(_messages(phone)) == 1
+    for minute in ("11:20", "11:40", "12:00"):
+        await _away(hass, freezer, f"2026-12-08 {minute}", ADA, state="unknown")
+        await _away(hass, freezer, f"2026-12-08 {minute}", ADA)
+        await at(hass, freezer, f"2026-12-08 {minute[:3]}{int(minute[3:]) + 6:02d}")
+    assert len(off) == 1 and len(_messages(phone)) == 1
+
+
+async def test_leaving_again_after_coming_home(blueprints, freezer) -> None:
+    hass = blueprints
+    from homeassistant.setup import async_setup_component
+    assert await async_setup_component(hass, "zone", {})
+    _, off, _ = await _leaving(hass, freezer)
+    await _away(hass, freezer, "2026-12-08 11:00")
+    await at(hass, freezer, "2026-12-08 11:05")
+    await _away(hass, freezer, "2026-12-08 15:00", ADA, state="home")
+    await _away(hass, freezer, "2026-12-08 16:00", ADA)
+    await at(hass, freezer, "2026-12-08 16:05")
+    assert len(off) == 2
+
+
+async def test_leaving_also_off_skips_what_is_already_off(blueprints, freezer) -> None:
+    """Samsung TVs toggle power on "off": an already-off TV must not get the call."""
+    hass = blueprints
+    tv, coffee, plug = "media_player.tv", "switch.kaffeemaschine", "switch.plug"
+    hass.states.async_set(tv, "off")
+    hass.states.async_set(coffee, "on")
+    hass.states.async_set(plug, "unavailable")
+    _, _, also = await _leaving(hass, freezer, also_off=[tv, coffee, plug])
+    await _away(hass, freezer, "2026-12-08 11:00")
+    await at(hass, freezer, "2026-12-08 11:05")
+    assert [c.data for c in also] == [{"entity_id": [coffee]}]
+
+
+async def test_leaving_also_off_all_off_makes_no_call(blueprints, freezer) -> None:
+    hass = blueprints
+    hass.states.async_set("media_player.tv", "standby")
+    _, off, also = await _leaving(hass, freezer, also_off=["media_player.tv"])
+    await _away(hass, freezer, "2026-12-08 11:00")
+    await at(hass, freezer, "2026-12-08 11:05")
+    assert len(off) == 1 and also == []

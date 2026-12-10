@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { expectClean, fakeHass, mount, st, text } from './fake-hass';
-import { CuestArcaneHeader } from '../../src/arcane/header';
+import { CuestArcaneHeader, sunSteps } from '../../src/arcane/header';
 import { clockLine } from '../../src/arcane/format';
 import { skyColors } from '../../src/arcane/sky';
 import '../../src/arcane/orb';
@@ -277,11 +277,12 @@ describe('header wide', () => {
     expectClean(el);
   });
 
-  it('slices the wide village from the bottom-left of a 170 px sky', async () => {
+  it('shows the whole wide village from the bottom-left of a 170 px sky, with the title left-aligned over it', async () => {
     const el = await mount(TAG, { variant: 'wide' }, fakeHass({ states }));
     const svg = root(el).querySelector('svg.village')!;
     expect(svg.getAttribute('viewBox')).toBe('0 0 430 57');
-    expect(svg.getAttribute('preserveAspectRatio')).toBe('xMinYMax slice');
+    expect(svg.getAttribute('preserveAspectRatio')).toBe('xMinYMax meet');
+    expect(css()).toMatch(/\.inner\{[^}]*margin:0;/);
     expect(svg.getAttribute('aria-hidden')).toBe('true');
     expect(svg.getAttribute('shape-rendering')).toBe('crispEdges');
     expect(css()).toMatch(/\.sky\.wide\{[^}]*min-height:170px/);
@@ -420,6 +421,27 @@ describe('header scene', () => {
     expect(root(clear).querySelectorAll('.shoot').length).toBeGreaterThan(0);
   });
 
+  it('starts each rebuilt scene from the wall clock, so drifting clouds carry on', async () => {
+    const w = (s: string) => fakeHass({ states: { 'weather.w': st(s), ...DAY } });
+    const el = await mount<El>(TAG, { weather: 'weather.w' }, w('cloudy'));
+    const delays = () => Array.from(root(el).querySelectorAll<SVGGElement>('g.cloud')).map((g) => parseFloat(g.style.animationDelay));
+    const before = delays();
+    vi.advanceTimersByTime(30_000);
+    el.hass = w('rainy');
+    await el.updateComplete;
+    const after = delays();
+    const dur = parseFloat(root(el).querySelector<SVGGElement>('g.cloud')!.style.animationDuration);
+    // 30 s later every cloud is 30 s further along its loop.
+    after.forEach((d, k) => expect(Math.abs((((before[k] - d) % dur) + dur) % dur - 30)).toBeLessThan(0.2));
+  });
+
+  it('draws the phone door leaf in the scene colour for the light', async () => {
+    const day = await mount(TAG, { door: 'binary_sensor.d' }, fakeHass({ states: { 'binary_sensor.d': st('off'), ...DAY } }));
+    const night = await mount(TAG, { door: 'binary_sensor.d' }, fakeHass({ states: { 'binary_sensor.d': st('off'), ...NIGHT } }));
+    expect(root(day).querySelector('rect.door')!.getAttribute('fill')).toBe('#6a3e22');
+    expect(root(night).querySelector('rect.door')!.getAttribute('fill')).toBe('#24160f');
+  });
+
   it('reads the sun from a configured entity and rejects a bad id', async () => {
     const el = await mount(TAG, { sun: 'sun.other' }, fakeHass({ states: { 'sun.other': NIGHT['sun.sun'], ...DAY } }));
     expect(root(el).querySelector('g.moon')).not.toBeNull();
@@ -437,7 +459,7 @@ describe('header scene', () => {
   it('draws clouds for the weather and clears them when it turns sunny', async () => {
     const w = (s: string) => fakeHass({ states: { 'weather.w': st(s), ...DAY } });
     const el = await mount<El>(TAG, { weather: 'weather.w' }, w('cloudy'));
-    expect(root(el).querySelectorAll('g.cloud').length).toBe(6);
+    expect(root(el).querySelectorAll('g.cloud').length).toBe(20);
     el.hass = w('sunny');
     await el.updateComplete;
     expect(root(el).querySelectorAll('g.cloud').length).toBe(0);
@@ -535,6 +557,17 @@ describe('header scene', () => {
     expect(rule('.door', 'transition:none')).toBe(true);
   });
 
+  it('slants the rain in whole-unit steps', () => {
+    const k = css().match(/@keyframes fall\{to\{transform:translate\((\d+)px,\s*(\d+)px\)\}\}/);
+    expect(k).not.toBeNull();
+    const [dx, dy] = [Number(k![1]), Number(k![2])];
+    expect(dx).toBeGreaterThan(0);
+    expect(dx).toBeLessThan(dy / 3);
+    const steps = Number(css().match(/\.drop\{animation:fall [\d.]+s steps\((\d+)\)/)?.[1]);
+    expect(dx % steps).toBe(0);
+    expect(dy % steps).toBe(0);
+  });
+
   it('drifts clouds one scene unit per step', () => {
     const travel = (name: string) => {
       const k = css().match(new RegExp(`@keyframes ${name}\\{from\\{transform:translateX\\((-?\\d+)px\\)\\}to\\{transform:translateX\\((-?\\d+)px\\)\\}\\}`));
@@ -553,6 +586,25 @@ describe('header scene', () => {
     const mk = (c: unknown) => () => (document.createElement(TAG) as unknown as CuestArcaneHeader).setConfig(c);
     expect(mk({ door: 'not an id' })).toThrow(/"door"/);
     expect(mk({ sun: 'not an id' })).toThrow(/"sun"/);
+  });
+});
+
+describe('sunSteps', () => {
+  const s = (elevation: number, dayProgress = 0.5, nightProgress = 0.5) => ({ elevation, dayProgress, nightProgress });
+  it('stays the same past ±21° of elevation', () => {
+    expect(sunSteps(s(-21.4, 0, 0.5))).toEqual(sunSteps(s(-40, 0, 0.5)));
+    expect(sunSteps(s(-25))).toEqual(sunSteps(s(-60)));
+    expect(sunSteps(s(21.2, 0.5, 0))).toEqual(sunSteps(s(35, 0.5, 0)));
+    expect(sunSteps(s(25))).toEqual(sunSteps(s(50)));
+  });
+  it('ignores night progress by day and day progress at night', () => {
+    expect(sunSteps(s(15, 0.4, 0))).toEqual(sunSteps(s(15, 0.4, 0.9)));
+    expect(sunSteps(s(-25, 0, 0.3))).toEqual(sunSteps(s(-25, 1, 0.3)));
+    expect(sunSteps(s(15, 0.4, 0))).not.toEqual(sunSteps(s(15, 0.6, 0)));
+    expect(sunSteps(s(-25, 0, 0.3))).not.toEqual(sunSteps(s(-25, 0, 0.5)));
+    // Between −5° and −3° both the sun and the moon are drawn.
+    expect(sunSteps(s(-4, 0.9, 0.1))).not.toEqual(sunSteps(s(-4, 1, 0.1)));
+    expect(sunSteps(s(-4, 1, 0.1))).not.toEqual(sunSteps(s(-4, 1, 0.2)));
   });
 });
 

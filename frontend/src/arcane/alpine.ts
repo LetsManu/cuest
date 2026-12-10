@@ -1,4 +1,4 @@
-import { disc, rect, tri } from './pixel';
+import { disc, discSpans, rect, rectSpans, shape, tri, triSpans } from './pixel';
 import { clamp01, lightLevel, mix, moonXY, skyColors, starOpacity, sunXY, type SkyBox, type SunInfo } from './sky';
 import type { SkyWeather, WeatherKind } from './village';
 
@@ -9,9 +9,25 @@ import type { SkyWeather, WeatherKind } from './village';
 
 export type Layout = 'phone' | 'wide';
 
+/**
+ * Both view boxes are shown whole (`meet`); the scene draws past them, so a card of another shape shows more sky
+ * above or more landscape to the sides instead of cropping. Wide is anchored bottom-left: past 430 units the
+ * landscape runs on to the right (out to x 900, a 2560 px card), and above 57 units of height more sky shows.
+ */
 export const VIEW: Record<Layout, { w: number; h: number; box: string; aspect: string }> = {
   phone: { w: 130, h: 70, box: '0 0 130 70', aspect: 'xMidYMax meet' },
-  wide: { w: 430, h: 57, box: '0 0 430 57', aspect: 'xMinYMax slice' },
+  wide: { w: 430, h: 57, box: '0 0 430 57', aspect: 'xMinYMax meet' },
+};
+
+/**
+ * Cloud drift per layout, in scene units: the header's keyframes run translateX from `from` to `to` in one-unit steps.
+ * `view` is the width a card normally shows (phone 390 px, wide 1280 px). Cloud counts scale by path / view so the
+ * view holds about as many clouds as the weather asks for, and durations by path / 430 so that every cloud moves
+ * 430 units in 70 to 110 s (divided by the weather's speed) in both layouts.
+ */
+export const DRIFT: Record<Layout, { from: number; to: number; view: number }> = {
+  phone: { from: -150, to: 280, view: 130 },
+  wide: { from: -25, to: 900, view: 430 },
 };
 
 export interface Box {
@@ -28,6 +44,11 @@ export interface SceneInput {
   fall: WeatherKind;
   /** Lit light slots, 0..5. */
   lit: number;
+  /**
+   * Wall-clock seconds (Date.now() / 1000). Used only for the cloud delays, so a rebuilt scene picks the drift up
+   * where the old one was instead of sending every cloud back to its start.
+   */
+  clock?: number;
 }
 
 export interface Scene {
@@ -38,6 +59,8 @@ export interface Scene {
   light: number;
   /** Star opacity. */
   stars: number;
+  /** Door leaf colour for the light level (the header draws the phone door over the doorway). */
+  door: string;
   /** Phone only: where the header draws the door leaf, smoke and robot. */
   anchors: { door?: Box; chimney?: { x: number; y: number }; robot?: { x: number; y: number; span: number } };
 }
@@ -50,27 +73,34 @@ interface Frame {
   y1: number;
   /** The ground is drawn in phone units (meadow at y 58, bottom 70) and shifted by dy. */
   dy: number;
+  /** Sky bands run from `bands` down to y1; above it the sky is one rect in the top colour. */
+  bands: number;
   sky: SkyBox;
+  /** Range of the clouds' top rows. */
   cloudY: [number, number];
-  stars: { n: number; x: [number, number]; y: [number, number] };
-  /** Rain and snow spawn range, and a count multiplier that keeps the 0..130 density of today's header. */
-  fall: { x: [number, number]; scale: number };
+  /** Star fields: count and spread of each. */
+  stars: { n: number; x: [number, number]; y: [number, number] }[];
+  /** Rain and snow spawn range and height, and a count multiplier that keeps the 0..130 density of the phone header. */
+  fall: { x: [number, number]; y: number; scale: number };
   seed: number;
 }
 
 const FRAME: Record<Layout, Frame> = {
   phone: {
-    x0: -130, x1: 260, y0: -30, y1: 70, dy: 0,
+    x0: -130, x1: 260, y0: -30, y1: 70, dy: 0, bands: -30,
     // The title and status line cover about x 5..84, y 6..26 at 390 px, and the far peak at x 71 rises to y 27, so an
     // orb held under the text there would hide behind it. The sun and moon cross the open sky right of the text
     // instead, rising and setting low at its edge, and stay under the text left of x 84.
     sky: { x0: 74, x1: 126, horizon: 58, top: 6, clear: { x: 84, y: 30, ramp: 12 } },
-    cloudY: [4, 24], stars: { n: 147, x: [-130, 260], y: [-30, 34] }, fall: { x: [-130, 260], scale: 390 / 160 }, seed: 4242,
+    cloudY: [-2, 16], stars: [{ n: 147, x: [-130, 260], y: [-30, 34] }], fall: { x: [-146, 260], y: -4, scale: 390 / 160 }, seed: 4242,
   },
   wide: {
-    x0: 0, x1: 430, y0: 0, y1: 57, dy: -13,
-    sky: { x0: 10, x1: 420, horizon: 45, top: 6 },
-    cloudY: [2, 16], stars: { n: 90, x: [0, 430], y: [0, 26] }, fall: { x: [0, 450], scale: 1 }, seed: 9001,
+    // Ground lowered so the chalet roof (y 27) clears the title block at every width.
+    x0: 0, x1: 900, y0: -60, y1: 57, dy: -6, bands: 0,
+    sky: { x0: 10, x1: 420, horizon: 52, top: 6 },
+    cloudY: [1, 12],
+    stars: [{ n: 200, x: [0, 900], y: [0, 30] }, { n: 100, x: [0, 430], y: [-30, 0] }],
+    fall: { x: [-16, 900], y: -28, scale: 2 }, seed: 9001,
   },
 };
 
@@ -142,7 +172,7 @@ const PEAKS: [number, number][] = (() => {
       else out.unshift([x, y]);
     }
   };
-  grow(1, 77, 450);
+  grow(1, 77, 920);
   grow(-1, 131, -150);
   return out;
 })();
@@ -163,7 +193,7 @@ const MEADOW = (x: number) => 58 - 0.7 * Math.sin((x * 3) / 50);
 const PINE_ROW = (() => {
   const r = rng(555);
   const pines: { x: number; base: number; h: number }[] = [];
-  for (let x = -134; x < 440; x += 14 / 3) pines.push({ x: x + r() * 2, base: 55 + r() * 1.3, h: 5.3 + r() * 3.3 });
+  for (let x = -134; x < 910; x += 14 / 3) pines.push({ x: x + r() * 2, base: 55 + r() * 1.3, h: 5.3 + r() * 3.3 });
   return (x: number): number => {
     let top = GROUND;
     for (const p of pines) {
@@ -177,13 +207,18 @@ const PINE_ROW = (() => {
   };
 })();
 
-/** A big two-tier pine standing on y. */
+/** A big two-tier pine standing on y, as one stepped polygon. */
 const pine = (x: number, y: number, h: number, fill: string): string =>
-  tri(Math.round(x - 0.32 * h), Math.round(x + 0.32 * h), Math.round(y - 0.42 * h), Math.round(y - h), fill) +
-  tri(Math.round(x - 0.42 * h), Math.round(x + 0.42 * h), y - 1, Math.round(y - 0.62 * h), fill);
+  shape([
+    ...triSpans(Math.round(x - 0.32 * h), Math.round(x + 0.32 * h), Math.round(y - 0.42 * h), Math.round(y - h)),
+    ...triSpans(Math.round(x - 0.42 * h), Math.round(x + 0.42 * h), y - 1, Math.round(y - 0.62 * h)),
+  ], fill);
 
-/** The extra big pines and hut that fill the right two-thirds of the wide scene. */
-const WIDE_PINES: [number, number][] = [[150, 12], [158, 16], [196, 11], [236, 15], [246, 12], [300, 17], [310, 12], [352, 14], [384, 18], [396, 13], [420, 15]];
+/** The extra big pines and hut that fill the right of the wide scene, on past 430 units for very wide cards. */
+const WIDE_PINES: [number, number][] = [
+  [150, 12], [158, 16], [196, 11], [236, 15], [246, 12], [300, 17], [310, 12], [352, 14], [384, 18], [396, 13], [420, 15],
+  [468, 13], [478, 17], [530, 12], [586, 16], [596, 12], [652, 15], [700, 13], [712, 17], [770, 12], [824, 16], [834, 12], [888, 14],
+];
 
 /** Light slots in lighting order: chalet ground left, chalet upper left, barn, lamp, chalet upper right. */
 const SLOTS: { x: number; y: number; w: number; h: number; halo: number }[] = [
@@ -229,25 +264,28 @@ export function alpineScene(i: SceneInput): Scene {
   };
   const near = mix(P.far, m('#0e1420', '#46607a'), 0.55);
 
-  // Sky bands, and the band colour at a given y (for the moon's cut).
+  // Sky bands (a plain top-colour rect above them), and the band colour at a given y (for the moon's cut).
   const BANDS = 14;
-  const bandY = (k: number) => Math.round(f.y0 + (k * (f.y1 - f.y0)) / BANDS);
+  const bandY = (k: number) => Math.round(f.bands + (k * (f.y1 - f.bands)) / BANDS);
   const bandColor = (k: number) => mix(top, bottom, k / (BANDS - 1));
-  let sky = '';
+  let sky = rect(f.x0, f.y0, f.x1 - f.x0, f.bands - f.y0, top);
   for (let k = 0; k < BANDS; k++) sky += rect(f.x0, bandY(k), f.x1 - f.x0, bandY(k + 1) - bandY(k), bandColor(k));
-  const skyAt = (y: number) => bandColor(Math.min(BANDS - 1, Math.max(0, Math.floor(((y - f.y0) / (f.y1 - f.y0)) * BANDS))));
+  const skyAt = (y: number) => bandColor(Math.min(BANDS - 1, Math.max(0, Math.floor(((y - f.bands) / (f.y1 - f.bands)) * BANDS))));
 
-  // Stars.
+  // Stars, in four twinkle groups with one animation each.
   let stars = '';
   if (so > 0) {
     const r = rng(f.seed + 7);
-    const { n, x: sx, y: sy } = f.stars;
-    for (let k = 0; k < n; k++) {
-      const x = sx[0] + r() * (sx[1] - sx[0]);
-      const y = sy[0] + r() * (sy[1] - sy[0]);
-      stars += `<g class="tw" style="animation-delay:-${(r() * 3.5).toFixed(2)}s">${rect(x, y, 1, 1, '#f4ecd8', 'class="star"')}</g>`;
+    const tw = ['', '', '', ''];
+    let k = 0;
+    for (const { n, x: sx, y: sy } of f.stars) {
+      for (let j = 0; j < n; j++, k++) {
+        const x = sx[0] + r() * (sx[1] - sx[0]);
+        const y = sy[0] + r() * (sy[1] - sy[0]);
+        tw[k % 4] += rect(x, y, 1, 1, '#f4ecd8', 'class="star"');
+      }
     }
-    stars = `<g ${op(so)}>${stars}</g>`;
+    stars = `<g ${op(so)}>${tw.map((g, n) => group(g, `class="tw" style="animation-delay:-${(n * 0.875).toFixed(3)}s"`)).join('')}</g>`;
   }
 
   // Sun and moon, behind the mountains.
@@ -266,24 +304,33 @@ export function alpineScene(i: SceneInput): Scene {
       `${disc(mp.x, mp.y, 4, '#f3e6c0')}${disc(mp.x + 2, mp.y - 1, 3, skyAt(mp.y - 1))}</g>`;
   }
 
-  // Clouds: stepped lumps over a flat base, darker underside; drift comes from the header's CSS.
+  // Clouds: stepped lumps over a flat base, darker underside; drift comes from the header's CSS (DRIFT).
+  // All clouds of a scene share one duration and evenly spread phases, so the view never runs empty; the phase is
+  // offset by the wall clock, so a rebuilt scene keeps every cloud where it was.
   const cBase = mix(m('#2b3145', '#ffffff'), '#f4a27e', gold * 0.55);
   const cCol = mix(cBase, m('#1b1f2c', '#7c8596'), c * 0.75);
   const cUnder = mix(cCol, '#000000', 0.14);
   let clouds = '';
-  {
+  if (w.clouds > 0) {
     const r = rng(f.seed + 11);
-    for (let k = 0; k < w.clouds; k++) {
+    const drift = DRIFT[i.layout];
+    const path = drift.to - drift.from;
+    const n = Math.round((w.clouds * path) / drift.view);
+    const dur = Math.round(((70 + r() * 40) / w.speed) * (path / 430));
+    const now = i.clock ?? 0;
+    for (let k = 0; k < n; k++) {
       const s = 0.75 + r() * 0.55;
-      const y = Math.round(f.cloudY[0] + r() * (f.cloudY[1] - f.cloudY[0]));
-      const dur = Math.round((70 + r() * 40) / w.speed);
-      const delay = (r() * dur).toFixed(1);
+      const y = Math.round(f.cloudY[0] + r() * (f.cloudY[1] - f.cloudY[0])) + Math.round(2 * s) + Math.round(5 * s);
+      const phase = (k + 0.5 * r()) / n;
+      const delay = (((now + phase * dur) % dur) + dur) % dur;
       const a = Math.round(4 * s);
       const bw = Math.round(19 * s);
       const bh = Math.max(2, Math.round(4 * s));
-      const shape = disc(0, 0, a, cCol) + disc(Math.round(5 * s), -Math.round(2 * s), Math.round(5 * s), cCol) +
-        disc(Math.round(11 * s), 0, a, cCol) + rect(-a, 0, bw, bh, cCol) + rect(1 - a, bh - 1, bw - 2, 1, cUnder);
-      clouds += `<g class="cloud" style="animation-duration:${dur}s;animation-delay:-${delay}s"><g transform="translate(0 ${y})">${shape}</g></g>`;
+      const body = shape([
+        ...discSpans(0, y, a), ...discSpans(Math.round(5 * s), y - Math.round(2 * s), Math.round(5 * s)),
+        ...discSpans(Math.round(11 * s), y, a), ...rectSpans(-a, y, bw, bh),
+      ], cCol) + rect(1 - a, y + bh - 1, bw - 2, 1, cUnder);
+      clouds += `<g class="cloud" style="animation-duration:${dur}s;animation-delay:-${delay.toFixed(1)}s">${body}</g>`;
     }
   }
 
@@ -292,10 +339,14 @@ export function alpineScene(i: SceneInput): Scene {
   const gx1 = f.x1;
   const mist = w.mist;
   const shift = (s: string) => (f.dy ? `<g transform="translate(0 ${f.dy})">${s}</g>` : s);
-  const back = stairs(FAR, gx0, gx1, GROUND, P.far) + caps(FAR, gx0, gx1, 28, P.snow);
-  let ground =
+  // Back to front: far range, near range, mist (with a fainter row above and below), then the clouds, then the rest.
+  const my = 46 - (mist - 1) * 5;
+  const mh = 10 * mist;
+  const back = stairs(FAR, gx0, gx1, GROUND, P.far) + caps(FAR, gx0, gx1, 28, P.snow) +
     stairs(NEAR, gx0, gx1, GROUND, near) + caps(NEAR, gx0, gx1, 38, P.snow) +
-    rect(gx0, 46 - (mist - 1) * 5, gx1 - gx0, 10 * mist, P.mist, `class="mist" ${op((0.18 + c * 0.2) * mist)}`) +
+    group(rect(gx0, my, gx1 - gx0, mh, P.mist) + rect(gx0, my - 1, gx1 - gx0, 1, P.mist, op(0.5)) +
+      rect(gx0, my + mh, gx1 - gx0, 1, P.mist, op(0.5)), `class="mist" ${op((0.18 + c * 0.2) * mist)}`);
+  let ground =
     stairs(PINE_ROW, gx0, gx1, GROUND, P.pines) +
     stairs(MEADOW, gx0, gx1, GROUND, P.meadow, 'class="meadow"') +
     group(w.snow ? stairs(MEADOW, gx0, gx1, GROUND, P.snow) : '', 'class="snow"');
@@ -350,7 +401,7 @@ export function alpineScene(i: SceneInput): Scene {
       const n = Math.round(count * f.fall.scale);
       for (let k = 0; k < n; k++) {
         const x = f.fall.x[0] + r() * (f.fall.x[1] - f.fall.x[0]);
-        const y = -4 - r() * 5;
+        const y = f.fall.y - r() * 5;
         const d = dur * (0.85 + ((k * 7) % 5) * 0.08);
         const style = `style="animation-duration:${d.toFixed(2)}s;animation-delay:-${(r() * d).toFixed(2)}s"`;
         fx += cls === 'drop' ? rect(x, y, 1, 3, drop, `class="drop" ${style}`) : rect(x, y, 1, 1, '#f6f8ff', `class="flake" ${style}`);
@@ -369,6 +420,7 @@ export function alpineScene(i: SceneInput): Scene {
   return {
     svg: sky + stars + orbs + shift(back) + clouds + shift(ground) + warm + fx,
     top,
+    door: P.door,
     light: L,
     stars: so,
     anchors: phone

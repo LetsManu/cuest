@@ -106,19 +106,22 @@ on: none on gives none lit, otherwise at least 1 and at most 5 lit. The clock
 uses Home Assistant's time zone, or the browser's when your profile's time
 zone setting says so. The `phone` and `wide` variants show `outside` and `inside`.
 
-The village can also show what the house is doing. The big house always has a
-chimney and a (closed) front door, and a shooting star crosses the sky every
-half minute or so. Smoke follows `heating`, or any thermostat that reports
+The village can also show what the house is doing. The chalet always has a
+chimney and a (closed) front door, and on a clear, dark night a shooting star
+crosses the sky every half minute or so. Smoke follows `heating`, or any thermostat that reports
 heating when `heating` is not set; the door, the weather and the robot follow
 their own entities. Smoke, the door and the robot belong to the village, so the `wide`
 variant accepts those settings but does not draw them; weather falls in both.
 The sky follows `sun`: it fades from night through dawn and sunset to day, the
-sun crosses by day and the moon by night, and stars show only on clear nights.
+sun crosses by day and the moon by night, and stars come out after dusk and
+fade as cloud cover grows.
 The weather changes the sky as well: more cloud cover dims and greys it and
 brings more clouds, `windy` moves them faster, `fog` adds a second layer of
 mist, rain and snow fall in front of the village, and `lightning` and
 `lightning-rainy` add dark clouds with flashes. The village keeps its lights
-and clouds in both variants.
+and clouds in both variants. In `wide` the chalet sits at the left under the
+title; a wider card shows more landscape to the right and a narrower one more
+sky above.
 Motion stops when the device asks for reduced motion: the door is still drawn
 open and the robot still sits where it is.
 
@@ -138,7 +141,7 @@ or dark Home Assistant theme. These two variants need `title`, take an optional
 | `sun` | `sun.sun` | Sun entity. Sky colour, sun and moon follow its elevation and its `next_rising` and `next_setting`. Without it (or when it is missing) the clock is used: day from 07:00 to 19:00. |
 | `heating` | none | Chimney smoke while this entity is `on`, `heat`, `heating` or a number above 0 (for example a "rooms heating" count). Not set: smoke while any thermostat reports `hvac_action: heating`. |
 | `door` | none | Front door (`binary_sensor`). Open (`on`/`open`): the door swings open with warm light; after 5 minutes open the light turns ember. |
-| `weather` | none | `weather.*` entity. `rainy`/`hail` rain, `pouring` heavy rain, `snowy` snow, `snowy-rainy` both, `lightning-rainy` rain with flashes, `lightning` flashes; anything else stays clear. |
+| `weather` | none | `weather.*` entity. `rainy`/`hail` rain, `pouring` heavy rain, `snowy` snow, `snowy-rainy` both, `lightning-rainy` rain with flashes, `lightning` flashes. `partlycloudy`, `windy` and `windy-variant` bring a few clouds (`windy` drifts them faster), `cloudy` and `exceptional` more and greyer ones, `fog` thick mist; wet weather and storms bring dark clouds too. `sunny`, `clear-night` and anything else stay clear. |
 | `vacuum` | none | `vacuum.*` entity. A little robot roams the ground while `cleaning`, drives home while `returning`, parks by the door when `docked`, `idle` or `paused`, and blinks ember on `error`. Hidden while unavailable. |
 | `variant` | `phone` | `phone` (210 px tall village), `wide` (heading and orbs side by side), `title` (page title) or `section` (section heading). |
 | `orbs` | none | Only with `variant: wide`. Up to 4 orb items, same options as in `cuest-orb-card`. |

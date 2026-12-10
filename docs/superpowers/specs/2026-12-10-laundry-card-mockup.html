@@ -1,0 +1,129 @@
+<title>Laundry Card Mockups</title>
+<meta name="claude:search" content="Mockups of a pixel-art laundry card for a cozy fantasy smart home dashboard. Each card shows a small animated washing machine whose round window shows the current phase: weighing, washing, spinning, drying, cooling down, paused, done and off, with the phase name, finish time and a progress bar. Dark night-blue panels with gold accents, like a retro game inventory.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Inter:wght@400;600;700&display=swap">
+<style>
+/* VOICE everyday, a game-like home dashboard
+   IDEA a retro game item card: the machine is a sprite that acts out its phase
+   PICTURE the pixel washing machine, porthole animated per phase
+   COLOUR night panel #1D2140 on #14172A, gold #C9A14A, phase colours water blue, ember orange, frost blue, done green
+   TYPE Pixelify Sans for phase + Inter for text
+   LAYOUT grid of eight phase cards, 2 or 4 across on laptop, 1 across on phone */
+:root{color-scheme:dark;--bg:#14172A;--panel:#1D2140;--line:#33395F;--gold:#C9A14A;--goldt:#F7D27A;--text:#ECE4D2;--muted:#A9A3BE;--track:#2C3256}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--text);font:16px/1.5 Inter,system-ui,sans-serif;margin:0;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px));max-width:1320px;margin:auto}
+h1{font:700 clamp(30px,4vw,44px)/1.05 'Pixelify Sans',monospace;color:var(--goldt);margin:0 0 8px;letter-spacing:-.01em}
+.lead{color:var(--muted);margin:0 0 24px;max-width:66ch}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:14px}
+.cap{font-size:13px;color:var(--muted);margin:0 0 6px 4px}
+.card{display:flex;gap:14px;align-items:center;background:var(--panel);border:2px solid var(--line);border-radius:14px;padding:12px 16px 12px 10px}
+.card.done{border-color:#3E7A55;background:#1F3A2C}
+.card.active{border-color:var(--gold)}
+.card svg{flex:none;width:112px;height:112px;shape-rendering:crispEdges;overflow:visible}
+.txt{display:flex;flex-direction:column;gap:4px;flex:1}
+.name{font-weight:700;font-size:15px}
+.phase{font:700 20px/1.1 'Pixelify Sans',monospace}
+.meta{font-size:13px;color:var(--muted);white-space:nowrap}
+.done .meta,.done .name{color:#CFEBD6}
+.bar{display:flex;gap:2px;margin-top:4px}
+.bar i{flex:1;height:6px;background:var(--track)}
+.bar i.on{background:currentColor}
+.note{margin-top:28px;color:var(--muted);font-size:14px;max-width:70ch}
+/* animations: whole-unit steps keep it pixel */
+@keyframes tumble{to{transform:rotate(360deg)}}
+@keyframes rock{0%,100%{transform:rotate(-40deg)}50%{transform:rotate(40deg)}}
+@keyframes wave{to{transform:translateX(-4px)}}
+@keyframes bub{0%{transform:translateY(0);opacity:1}100%{transform:translateY(-7px);opacity:0}}
+@keyframes shake{0%,100%{transform:translate(0,0)}25%{transform:translate(1px,0)}50%{transform:translate(0,-1px)}75%{transform:translate(-1px,0)}}
+@keyframes heat{0%{transform:translateY(0);opacity:0}30%{opacity:1}100%{transform:translateY(-5px);opacity:0}}
+@keyframes blink{50%{opacity:0}}
+@keyframes fill{0%{width:0}80%,100%{width:6px}}
+@keyframes tw{0%,100%{opacity:0;transform:scale(.4)}50%{opacity:1;transform:scale(1)}}
+@keyframes lines{0%{opacity:0}50%{opacity:1}100%{opacity:0}}
+.tumble{animation:tumble 3.2s steps(16) infinite}
+.tumble.fast{animation-duration:.5s;animation-timing-function:steps(8)}
+.tumble.slow{animation-duration:5s}
+.rock{animation:rock 2.6s steps(12) infinite}
+.wave{animation:wave 1.2s steps(4) infinite}
+.bub{animation:bub 1.6s steps(7) infinite}
+.shake{animation:shake .24s steps(1) infinite}
+.heat{animation:heat 1.8s steps(5) infinite}
+.blink{animation:blink 1s steps(1) infinite}
+.fill{animation:fill 2.6s steps(6) infinite}
+.tw{animation:tw 1.8s steps(4) infinite;transform-box:fill-box;transform-origin:center}
+.lines{animation:lines .5s steps(2) infinite}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+
+<div class="band">
+  <h1>Laundry card</h1>
+  <p class="lead">Option B: a pixel washing machine that acts out each phase, with the phase, finish time and progress beside it. Times are sample values.</p>
+  <div class="grid" id="grid"></div>
+  <p class="note">Every motion moves in whole pixels, matching the village. With reduced motion turned on, the card shows the same picture standing still. Phases map from your LG states: detecting = weighing; running and rinsing = washing; spinning = spinning; drying = drying; cool_down = cooling; pause; end; power_off.</p>
+</div>
+
+<script>
+{
+const C={body:'#DCDFE8',bodyHi:'#F1F2F7',bodySh:'#AEB3C4',panel:'#C6CAD8',seam:'#969CB2',foot:'#5E6380',ring:'#767C96',ringHi:'#B9BED0',glass:'#1E2A48',glassHi:'#3A4C78',led:'#16241D',ledOn:'#7FD17E',water:'#3F8FD6',waterHi:'#8FC8F2',foam:'#E8F4FF'};
+const disc=(cx,cy,r,fill,extra='')=>{let s='';for(let y=cy-r;y<cy+r;y++){const dy=y+.5-cy;const hw=Math.round(Math.sqrt(Math.max(0,r*r-dy*dy)));if(hw>0)s+=`<rect x="${cx-hw}" y="${y}" width="${2*hw}" height="1" fill="${fill}" ${extra}/>`;}return s;};
+const R=(x,y,w,h,f,cls='',st='')=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${f}"${cls?` class="${cls}"`:''}${st?` style="${st}"`:''}/>`;
+const laundry=`${R(-4,1,3,2,'#E0605A')}${R(1,-4,2,3,'#F2C14E')}${R(1,1,2,2,'#5BC0B4')}${R(-3,-3,2,2,'#B98CFF')}`;
+const wall=`${R(-1,-5,3,2,'#E0605A')}${R(3,-1,2,3,'#F2C14E')}${R(-2,3,3,2,'#5BC0B4')}${R(-5,-2,2,3,'#B98CFF')}`;
+const water=(level,col=C.water,hi=C.waterHi)=>{let wv='';for(let x=-2;x<24;x+=4)wv+=R(x,level-1,2,1,hi);return `<g class="wave">${wv}${R(-2,level,30,1,hi)}${R(-2,level+1,30,10,col)}</g>`;};
+const bubbles=n=>{let s='';for(let i=0;i<n;i++)s+=R(8+(i*3)%10,21-(i%2),1,1,C.foam,'bub',`animation-delay:-${(i*0.37).toFixed(2)}s`);return s;};
+const sparkle=(x,y,d,col='#FFE7A8')=>`<g class="tw" style="animation-delay:-${d}s">${R(x,y-1,1,3,col)}${R(x-1,y,3,1,col)}</g>`;
+function machine(p){
+  const cx=13,cy=16;
+  let inner='',over='',above='',display='',bodyCls='',dim='';
+  const glassDisc=disc(cx,cy,5,C.glass);
+  const tum=(cls,set=laundry)=>`<g transform="translate(${cx} ${cy})"><g class="${cls}">${set}</g></g>`;
+  if(p==='weigh'){inner=tum('rock');display=`<rect x="12" y="5" width="0" height="1" fill="${C.ledOn}" class="fill"/>`;
+    above=`<g fill="#F7D27A">${R(11,-4,5,1,'#F7D27A')}${R(13,-5,1,1,'#F7D27A')}${R(10,-3,1,2,'#F7D27A')}${R(16,-3,1,2,'#F7D27A')}${R(9,-1,3,1,'#F7D27A')}${R(15,-1,3,1,'#F7D27A')}</g>`;}
+  if(p==='wash'){inner=water(17)+tum('tumble')+bubbles(5);display=R(12,5,2,1,C.ledOn)+R(15,5,2,1,C.ledOn,'blink');}
+  if(p==='spin'){inner=water(20)+tum('tumble fast',wall);bodyCls='shake';display=R(12,5,5,1,C.ledOn,'blink');
+    above=`<g class="lines">${R(-2,12,2,1,'#8FDCFF')}${R(-3,15,2,1,'#8FDCFF')}${R(-2,18,2,1,'#8FDCFF')}${R(26,12,2,1,'#8FDCFF')}${R(27,15,2,1,'#8FDCFF')}${R(26,18,2,1,'#8FDCFF')}</g>`;}
+  if(p==='dry'){inner=tum('tumble slow');over=disc(cx,cy,5,'#FF8A3D','opacity=".28"');display=R(12,5,2,1,'#FFB27A')+R(15,5,2,1,'#FFB27A','blink');
+    for(let i=0;i<3;i++){const x=8+i*5;above+=`<g class="heat" style="animation-delay:-${(i*0.6).toFixed(1)}s">${R(x,0,1,1,'#FFB27A')}${R(x+1,-1,1,1,'#FFB27A')}${R(x,-2,1,1,'#FFB27A')}${R(x+1,-3,1,1,'#FFB27A')}</g>`;}}
+  if(p==='cool'){inner=tum('tumble slow');over=disc(cx,cy,5,'#8FDCFF','opacity=".22"');display=R(12,5,2,1,'#8FDCFF')+R(15,5,2,1,'#8FDCFF','blink');
+    above=sparkle(9,-2,0,'#BFE6FF')+sparkle(17,-3,.9,'#BFE6FF');}
+  if(p==='pause'){inner=water(18)+tum('',laundry);display=R(13,4,1,3,C.ledOn,'blink')+R(15,4,1,3,C.ledOn,'blink');}
+  if(p==='done'){display=R(12,5,5,1,C.ledOn);
+    inner=`${R(8,19,3,2,'#E0605A')}${R(11,20,3,1,'#F2C14E')}${R(14,19,2,2,'#5BC0B4')}${R(16,20,2,1,'#B98CFF')}`;
+    above=sparkle(5,0,0)+sparkle(13,-3,.6)+sparkle(21,-1,1.2);}
+  if(p==='off'){inner=tum('',laundry);dim=' opacity=".55"';display='';}
+  const doorOpen=p==='done';
+  const door=doorOpen
+    ?`${disc(3,16,6,C.ring)}${disc(3,16,5,C.ringHi)}${disc(3,16,4,'#2B3A5E')}${R(1,13,2,1,C.glassHi)}`
+    :`${disc(cx,cy,5,C.glassHi,'opacity=".0"')}`;
+  const glass=`${glassDisc}<clipPath id="g${p}">${disc(cx,cy,5,'#fff')}</clipPath><g clip-path="url(#g${p})">${inner}${over}</g>${doorOpen?'':R(10,12,2,1,C.glassHi)+R(9,13,1,1,C.glassHi)}`;
+  return `<svg viewBox="-4 -6 34 34" aria-hidden="true"><g class="${bodyCls}"${dim}>
+    ${R(3,25,3,1,C.foot)}${R(20,25,3,1,C.foot)}
+    ${R(2,3,22,22,C.body)}${R(2,3,22,1,C.bodyHi)}${R(23,3,1,22,C.bodySh)}${R(2,24,22,1,C.bodySh)}
+    ${R(2,4,22,4,C.panel)}${R(2,8,22,1,C.seam)}
+    ${disc(6,6,2,C.ring)}${R(6,5,1,1,C.ringHi)}
+    ${R(11,4,8,3,C.led)}${display}
+    ${R(21,5,1,1,C.seam)}${R(21,6,1,1,'#E0605A')}
+    ${doorOpen?disc(cx,cy,6,'#4A5070'):disc(cx,cy,7,C.ring)+disc(cx,cy,6,C.ringHi)}
+    ${glass}
+    ${door}
+  </g>${above}</svg>`;
+}
+const P=[
+  {k:'weigh',cap:'Weighing (detecting)',ph:'Wiegt',col:'#F7D27A',meta:'Programm Baumwolle · wird berechnet',prog:0,act:1},
+  {k:'wash',cap:'Washing (running, rinsing)',ph:'Wäscht',col:'#8FC8F2',meta:'fertig 11:31 · noch 2 h 40 min',prog:3,act:1},
+  {k:'spin',cap:'Spinning',ph:'Schleudert',col:'#8FDCFF',meta:'fertig 11:31 · noch 1 h 55 min',prog:6,act:1},
+  {k:'dry',cap:'Drying',ph:'Trocknet',col:'#FFB27A',meta:'fertig 11:31 · noch 38 min',prog:9,act:1},
+  {k:'cool',cap:'Cooling down (cool_down)',ph:'Kühlt ab',col:'#BFE6FF',meta:'fertig 11:31 · noch 6 min',prog:11,act:1},
+  {k:'pause',cap:'Paused',ph:'Pausiert',col:'#A9A3BE',meta:'noch 1 h 10 min, wartet',prog:7,act:0},
+  {k:'done',cap:'Done (end)',ph:'Fertig',col:'#7FD17E',meta:'seit 11:31 · bitte ausräumen',prog:12,act:0},
+  {k:'off',cap:'Off (power_off)',ph:'Aus',col:'#A9A3BE',meta:'zuletzt heute 11:31',prog:0,act:0},
+];
+document.getElementById('grid').innerHTML=P.map(p=>`<div><p class="cap">${p.cap}</p>
+  <div class="card ${p.k==='done'?'done':p.act?'active':''}">${machine(p.k)}
+    <div class="txt"><span class="name">Waschmaschine</span><span class="phase" style="color:${p.col}">${p.ph}</span>
+    <span class="meta">${p.meta}</span>
+    <span class="bar" style="color:${p.col}">${Array.from({length:12},(_,i)=>`<i class="${i<p.prog?'on':''}"></i>`).join('')}</span></div>
+  </div></div>`).join('');
+}
+</script>

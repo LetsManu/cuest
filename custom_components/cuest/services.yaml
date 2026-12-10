@@ -36,6 +36,50 @@ start_quest:
       selector:
         entity:
           domain: person
+bard_play:
+  fields:
+    player:
+      required: true
+      selector:
+        entity:
+          domain: media_player
+    media_id:
+      required: false
+      selector:
+        text:
+    media_type:
+      required: false
+      default: playlist
+      selector:
+        select:
+          options:
+            - playlist
+            - album
+            - artist
+            - track
+            - radio
+    media_name:
+      required: false
+      selector:
+        text:
+    wake:
+      required: false
+      selector:
+        entity:
+          multiple: true
+    timeout:
+      required: false
+      default: 40
+      selector:
+        number:
+          min: 1
+          max: 300
+          unit_of_measurement: s
+    transfer_from:
+      required: false
+      selector:
+        entity:
+          domain: media_player
 add_quest:
   fields:
     title:

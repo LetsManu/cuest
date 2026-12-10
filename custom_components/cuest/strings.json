@@ -107,6 +107,9 @@
       "open_quests": {
         "name": "Open quests"
       },
+      "bard": {
+        "name": "Bard"
+      },
       "level": {
         "name": "{player} level"
       },
@@ -127,6 +130,12 @@
     }
   },
   "exceptions": {
+    "bard_no_media": {
+      "message": "Give a media_id to play, or a transfer_from player to take the queue from."
+    },
+    "bard_unknown_player": {
+      "message": "The player {player} does not exist."
+    },
     "quest_not_found": {
       "message": "No matching quest was found. It may already be done."
     },

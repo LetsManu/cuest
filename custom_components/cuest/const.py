@@ -9,6 +9,7 @@ EVENT_LEVEL_UP = "cuest_level_up"
 SERVICE_COMPLETE_QUEST = "complete_quest"
 SERVICE_START_QUEST = "start_quest"
 SERVICE_ADD_QUEST = "add_quest"
+SERVICE_BARD_PLAY = "bard_play"
 
 ALLOWED_DOMAINS = frozenset({"notify", "light"})
 TREAT_DOMAINS = frozenset({"scene", "script", "switch", "input_boolean"})

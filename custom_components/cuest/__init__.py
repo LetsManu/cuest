@@ -10,6 +10,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
+from .bard import BardRunner
 from .client import CuestClient
 from .const import CONF_SECRET, CONF_URL, DOMAIN
 from .coordinator import CuestData
@@ -94,11 +95,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     exporter = EntityExporter(hass, client)
     data = CuestData(hass, client)
     data.async_start()
+    bard = BardRunner(hass)
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = {
         "client": client,
         "forwarder": forwarder,
         "exporter": exporter,
         "data": data,
+        "bard": bard,
     }
     await forwarder.async_start()
     await exporter.async_start()
@@ -115,6 +118,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     domain_data = hass.data.get(DOMAIN, {})
     entry_data = domain_data.pop(entry.entry_id, None)
     if entry_data is not None:
+        await entry_data["bard"].async_stop()
         await entry_data["exporter"].async_stop()
         await entry_data["forwarder"].async_stop()
         await entry_data["client"].stop()

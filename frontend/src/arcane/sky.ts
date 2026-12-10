@@ -74,7 +74,7 @@ function clockSun(now: number): SunInfo {
     return { elevation: 35 * Math.sin(Math.PI * p), dayProgress: p, nightProgress: 0 };
   }
   const nf = (t >= 19 ? t - 19 : t + 5) / 12;
-  return { elevation: -40 * Math.sin(Math.PI * nf), dayProgress: nf < 0.5 ? 1 : 0, nightProgress: nf };
+  return { elevation: -40 * Math.sin(Math.PI * nf), dayProgress: t >= 19 ? 1 : 0, nightProgress: nf };
 }
 
 /** Sun elevation and day/night progress from a sun entity, with a clock fallback. */
@@ -90,12 +90,14 @@ export function sunInfo(h: HomeAssistant, id: string | undefined, now: number): 
   if (!Number.isFinite(rising) || !Number.isFinite(setting)) {
     return { elevation, dayProgress: clock.dayProgress, nightProgress: clock.nightProgress };
   }
+  // Below the horizon the day is over (dusk) or not begun (dawn); the attributes point at tomorrow.
+  const twilight = s.state === 'below_horizon' ? (s.attributes?.rising === true ? 0 : 1) : undefined;
   const sunrise = rising - DAY_MS;
   const lastSet = setting - DAY_MS;
   const frac = (v: number, from: number, to: number): number => (to > from ? clamp01((v - from) / (to - from)) : 0);
   return {
     elevation,
-    dayProgress: frac(now, sunrise, setting),
+    dayProgress: twilight ?? frac(now, sunrise, setting),
     nightProgress: frac(now, lastSet, rising),
   };
 }

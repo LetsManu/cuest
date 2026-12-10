@@ -55,6 +55,18 @@ describe('sunInfo', () => {
     expect(sunInfo(h, undefined, at(1))).toEqual(n);
     expect(sunInfo(fakeHass(), 'sun.sun', at(1))).toEqual(n);
   });
+  it('pins dayProgress in twilight: 0 at dawn, 1 at dusk', () => {
+    const next = { next_rising: new Date(2026, 11, 11, 7, 40).toISOString(), next_setting: new Date(2026, 11, 11, 16, 10).toISOString() };
+    const dawn = fakeHass({ states: { 'sun.sun': st('below_horizon', { elevation: -3, rising: true, ...next }) } });
+    const dusk = fakeHass({ states: { 'sun.sun': st('below_horizon', { elevation: -3, rising: false, ...next }) } });
+    expect(sunInfo(dawn, 'sun.sun', at(7)).dayProgress).toBe(0);
+    expect(sunInfo(dusk, 'sun.sun', at(16, 30)).dayProgress).toBe(1);
+  });
+  it('pins dayProgress in the clock fallback: 0 before 07:00, 1 after 19:00', () => {
+    expect(sunInfo(fakeHass(), undefined, at(1)).dayProgress).toBe(0);
+    expect(sunInfo(fakeHass(), undefined, at(6, 30)).dayProgress).toBe(0);
+    expect(sunInfo(fakeHass(), undefined, at(20)).dayProgress).toBe(1);
+  });
   it('keeps the elevation when rising or setting is missing or garbage', () => {
     for (const attrs of [{ elevation: 9 }, { elevation: 9, next_rising: 'garbage', next_setting: 'garbage' }]) {
       const s = sunInfo(fakeHass({ states: { 'sun.sun': st('above_horizon', attrs) } }), 'sun.sun', at(10));
@@ -78,5 +90,7 @@ describe('sunXY and moonXY', () => {
     expect(m.x).toBeGreaterThanOrEqual(64);
     expect(m.x).toBeLessThanOrEqual(66);
     expect(m.y).toBeLessThan(box.horizon);
+    expect(moonXY({ elevation: -20, dayProgress: 0, nightProgress: 0.5 }, box)?.y).toBe(box.top);
+    expect(moonXY({ elevation: -3.01, dayProgress: 0, nightProgress: 0.5 }, box)?.y).toBe(box.horizon);
   });
 });

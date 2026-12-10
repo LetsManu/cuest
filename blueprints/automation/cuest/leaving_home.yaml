@@ -135,14 +135,19 @@ actions:
     continue_on_error: true
     target:
       entity_id: !input lights
+  # Only what is on: some TVs (Samsung) treat "off" as the power button and
+  # would switch on when they are already off.
+  - variables:
+      still_on: >-
+        {{ also_off | reject('is_state', ['off', 'standby', 'unavailable', 'unknown']) | list }}
   - if:
       - condition: template
-        value_template: "{{ also_off | count > 0 }}"
+        value_template: "{{ still_on | count > 0 }}"
     then:
       - action: homeassistant.turn_off
         continue_on_error: true
         target:
-          entity_id: "{{ also_off }}"
+          entity_id: "{{ still_on }}"
   - variables:
       open_names: >-
         {% set ns = namespace(names=[]) %}

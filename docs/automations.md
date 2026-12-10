@@ -751,7 +751,9 @@ Import URL:
 
 When everyone in **People** has been away for **Away for** (5 minutes), the
 **Lights** go off, and so do the switches and media players in **Also turn
-off** (a coffee machine, the TV). If a window or door in **Windows** is still
+off** (a coffee machine, the TV) that are still on. Something already off,
+in standby or unavailable is left alone: some TVs treat "off" as the power
+button and would switch on. If a window or door in **Windows** is still
 open, your phones get "Lights are off. Still open: Küche Fenster." With every
 window closed, no message is sent. A sensor that is `unavailable` does not
 count as open.

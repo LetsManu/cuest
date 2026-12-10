@@ -469,3 +469,25 @@ async def test_leaving_again_after_coming_home(blueprints, freezer) -> None:
     await _away(hass, freezer, "2026-12-08 16:00", ADA)
     await at(hass, freezer, "2026-12-08 16:05")
     assert len(off) == 2
+
+
+async def test_leaving_also_off_skips_what_is_already_off(blueprints, freezer) -> None:
+    """Samsung TVs toggle power on "off": an already-off TV must not get the call."""
+    hass = blueprints
+    tv, coffee, plug = "media_player.tv", "switch.kaffeemaschine", "switch.plug"
+    hass.states.async_set(tv, "off")
+    hass.states.async_set(coffee, "on")
+    hass.states.async_set(plug, "unavailable")
+    _, _, also = await _leaving(hass, freezer, also_off=[tv, coffee, plug])
+    await _away(hass, freezer, "2026-12-08 11:00")
+    await at(hass, freezer, "2026-12-08 11:05")
+    assert [c.data for c in also] == [{"entity_id": [coffee]}]
+
+
+async def test_leaving_also_off_all_off_makes_no_call(blueprints, freezer) -> None:
+    hass = blueprints
+    hass.states.async_set("media_player.tv", "standby")
+    _, off, also = await _leaving(hass, freezer, also_off=["media_player.tv"])
+    await _away(hass, freezer, "2026-12-08 11:00")
+    await at(hass, freezer, "2026-12-08 11:05")
+    assert len(off) == 1 and also == []

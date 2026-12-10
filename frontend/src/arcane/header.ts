@@ -65,23 +65,22 @@ export class CuestArcaneHeader extends ArcaneCard<HeaderConfig> {
       .sky.phone{height:210px}
       .sky.wide{min-height:170px}
       .village{position:absolute;left:0;bottom:0;width:100%;height:100%;pointer-events:none}
-      .scrim{position:absolute;inset:0;pointer-events:none}
-      .phone .scrim{background:radial-gradient(ellipse 190% 95% at 0 0,rgba(6,8,20,.95),rgba(6,8,20,.9) 55%,rgba(6,8,20,0) 100%)}
-      .wide .scrim{background:linear-gradient(rgba(6,8,20,.95),rgba(6,8,20,.9) 45%,rgba(6,8,20,0) 70%)}
+      .textplate{display:inline-block;width:fit-content;background:rgba(12,14,32,.55);border-radius:6px;padding:2px 8px}
       .titles{display:flex;flex-direction:column;gap:4px}
       .phone .titles{position:absolute;left:16px;top:18px}
       h1{margin:0;font-family:${u(FONT_PIXEL)};font-weight:700;color:${u(A.goldText)};font-size:28px}
       .wide h1{font-size:34px}
       .status{font-size:13px;color:#F1ECF7}
       .wide .status{font-size:14px;margin-top:4px}
-      .sky h1,.status,.temps,.orbitem{text-shadow:0 1px 0 rgba(0,0,0,.55),0 0 3px rgba(0,0,0,.45)}
+      .status,.temps,.orbitem{text-shadow:0 1px 0 rgba(0,0,0,.55),0 0 3px rgba(0,0,0,.45)}
+      .sky h1{text-shadow:1px 0 0 rgba(8,10,24,.9),-1px 0 0 rgba(8,10,24,.9),0 1px 0 rgba(8,10,24,.9),0 -1px 0 rgba(8,10,24,.9),0 2px 0 rgba(0,0,0,.55),0 0 4px rgba(0,0,0,.5)}
       /* The theme flickers every .win and sizes .star as a 3px HTML span; in the scene only lit windows flicker and a star is one unit. */
       .win{animation:none}
       .win.lit{animation:flicker 4s ease-in-out infinite}
       .star{width:1px;height:1px;animation:none}
       .tw{animation:twinkle 3.5s ease-in-out infinite}
-      .cloud{animation:cloudp 90s steps(120) infinite}
-      .wide .cloud{animation-name:cloudw;animation-timing-function:steps(400)}
+      .cloud{animation:cloudp 90s steps(430) infinite}
+      .wide .cloud{animation-name:cloudw;animation-timing-function:steps(475)}
       @keyframes cloudp{from{transform:translateX(-150px)}to{transform:translateX(280px)}}
       @keyframes cloudw{from{transform:translateX(-25px)}to{transform:translateX(450px)}}
       .drop{animation:fall 1.1s linear infinite}
@@ -102,11 +101,11 @@ export class CuestArcaneHeader extends ArcaneCard<HeaderConfig> {
       .orbrow{display:flex;gap:22px;flex-wrap:wrap}
       .orbitem{display:flex;align-items:center;gap:10px}
       .orbitem .val{font-family:${u(FONT_BODY)};font-weight:700;font-variant-numeric:tabular-nums;font-size:18px}
-      .orbitem .what{font-size:12px;color:${u(A.muted)}}
+      .orbitem .what{font-size:12px;color:#E6E0EF}
       @container (max-width:600px){
         .inner{padding:16px;gap:12px}
         .orbrow{display:grid;grid-template-columns:repeat(var(--orbs,3),minmax(0,1fr));gap:12px;width:100%}
-        .orbitem{flex-direction:column;text-align:center;gap:4px}
+        .orbitem{flex-direction:column;align-items:center;text-align:center;gap:4px}
         .orbitem svg.orb{width:56px;height:56px}
         .orbitem .val{font-size:16px}
       }
@@ -128,7 +127,8 @@ export class CuestArcaneHeader extends ArcaneCard<HeaderConfig> {
       @keyframes home{from{transform:translateX(calc(var(--roam) * .6))}to{transform:translateX(0)}}
       @media (prefers-reduced-motion: reduce){
         .win.lit{animation:none}
-        .cloud,.wide .cloud,.tw{animation:none}
+        .cloud,.wide .cloud{animation-play-state:paused}
+        .tw{animation:none}
         .shoot,.smoke,.drop,.flake,.flash{animation:none;display:none}
         .robot,.robot.roam,.robot.return,.robot.error .led{animation:none}
         .door{animation:none;transition:none}
@@ -265,13 +265,12 @@ export class CuestArcaneHeader extends ArcaneCard<HeaderConfig> {
     return this._scene.scene;
   }
 
-  /** Sky background, the scene with its overlays, the scrim and shooting stars: the shared back of both layouts. */
+  /** The scene with its overlays, then shooting stars: the shared back of both layouts. */
   private backdrop(layout: Layout, scene: Scene, overlays: unknown = nothing) {
     const view = VIEW[layout];
     return html`<svg class="village" width="100%" height=${layout === 'phone' ? '210' : '100%'} viewBox=${view.box} preserveAspectRatio=${view.aspect}
         shape-rendering="crispEdges" aria-hidden="true" focusable="false">${unsafeSVG(scene.svg)}${overlays}</svg>
-      ${scene.stars > 0 ? SHOOTS.map((s) => html`<span class="shoot" style="left:${s.left};top:${s.top};animation-duration:${s.dur}s;animation-delay:${s.delay}s"></span>`) : nothing}
-      <div class="scrim" style="opacity:${(0.15 + 0.35 * scene.light).toFixed(3)}"></div>`;
+      ${scene.stars > 0 ? SHOOTS.map((s) => html`<span class="shoot" style="left:${s.left};top:${s.top};animation-duration:${s.dur}s;animation-delay:${s.delay}s"></span>`) : nothing}`;
   }
 
   /** Front door of the chalet: the leaf swings open over a lit doorway; ember once it has been open long. */
@@ -301,8 +300,8 @@ export class CuestArcaneHeader extends ArcaneCard<HeaderConfig> {
     const overlays = svg`${a.chimney && smokeOn(h, c.heating) ? this.smoke(a.chimney) : nothing}${a.door ? this.door(doorMode(h, c.door, Date.now()), a.door, scene.light) : nothing}${a.robot ? this.robot(vacuumMode(h, c.vacuum), a.robot) : nothing}`;
     return html`<div class="sky phone" style="background:${scene.top}">
       ${this.backdrop('phone', scene, overlays)}
-      <div class="titles"><h1>${c.title}</h1><span class="status">${this.clock(h)} · ${c.mood}</span></div>
-      ${out || inn ? html`<div class="temps">${out ? html`<div>${out}</div>` : nothing}${inn ? html`<div>${inn}</div>` : nothing}</div>` : nothing}
+      <div class="titles"><h1>${c.title}</h1><span class="status textplate">${this.clock(h)} · ${c.mood}</span></div>
+      ${out || inn ? html`<div class="temps textplate">${out ? html`<div>${out}</div>` : nothing}${inn ? html`<div>${inn}</div>` : nothing}</div>` : nothing}
     </div>`;
   }
 
@@ -315,7 +314,7 @@ export class CuestArcaneHeader extends ArcaneCard<HeaderConfig> {
     return html`<div class="sky wide" style="background:${scene.top}">
       ${this.backdrop('wide', scene)}
       <div class="inner">
-        <div class="titles"><h1>${c.title}</h1><div class="status">${status}</div></div>
+        <div class="titles"><h1>${c.title}</h1><div class="status textplate">${status}</div></div>
         ${c.orbs.length ? html`<div class="orbrow" style="--orbs:${c.orbs.length}">${c.orbs.map((o, i) => this.orbItem(h, o, i))}</div>` : nothing}
       </div>
     </div>`;
@@ -327,7 +326,7 @@ export class CuestArcaneHeader extends ArcaneCard<HeaderConfig> {
     const val = orbValue(h, o);
     return html`<div class="orbitem">
       ${renderOrb(val, o.color, i, 72, { ring: false })}
-      <div><div class="val num" style="color:${orbColorText(o.color)}">${val.text}</div>
+      <div class="textplate"><div class="val num" style="color:${mix(orbColorText(o.color), '#ffffff', 0.4)}">${val.text}</div>
         <div class="what">${val.sublabel ? `${val.label} · ${val.sublabel}` : val.label}</div></div>
     </div>`;
   }

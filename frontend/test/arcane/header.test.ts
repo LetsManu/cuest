@@ -113,12 +113,18 @@ describe('header phone', () => {
     expect(Math.min(...ys)).toBeLessThanOrEqual(-30);
   });
 
-  it('dims the text area with a scrim that grows with daylight', async () => {
-    const night = await mount(TAG, {}, fakeHass({ states: NIGHT }));
-    const day = await mount(TAG, {}, fakeHass({ states: DAY }));
-    const op = (el: HTMLElement) => parseFloat(root(el).querySelector<HTMLElement>('.scrim')!.style.opacity);
-    expect(op(night)).toBeCloseTo(0.15, 2);
-    expect(op(day)).toBeCloseTo(0.5, 2);
+  it('backs only the small text with tight dark plates and keeps the sky undimmed', async () => {
+    const el = await mount(TAG, { outside: 'sensor.o' }, fakeHass({ states: { 'sensor.o': st('3'), ...DAY } }));
+    expect(root(el).querySelector('.scrim')).toBeNull();
+    expect(root(el).querySelector('.status')!.classList.contains('textplate')).toBe(true);
+    expect(root(el).querySelector('.temps')!.classList.contains('textplate')).toBe(true);
+    expect(root(el).querySelector('h1')!.classList.contains('textplate')).toBe(false);
+    const rule = css().match(/\.textplate\{([^}]*)\}/);
+    expect(rule).not.toBeNull();
+    expect(rule![1]).toMatch(/background:rgba\(12,\s*14,\s*32,\s*\.55\)/);
+    expect(rule![1]).toMatch(/border-radius:6px/);
+    expect(rule![1]).toMatch(/padding:2px 8px/);
+    expect(rule![1]).toMatch(/width:fit-content/);
     expect(css()).toMatch(/text-shadow:0 1px 0 rgba\(0,\s*0,\s*0,\s*\.55\),\s*0 0 3px rgba\(0,\s*0,\s*0,\s*\.45\)/);
   });
 
@@ -273,7 +279,20 @@ describe('header wide', () => {
     expect(svg.getAttribute('aria-hidden')).toBe('true');
     expect(svg.getAttribute('shape-rendering')).toBe('crispEdges');
     expect(css()).toMatch(/\.sky\.wide\{[^}]*min-height:170px/);
-    expect(root(el).querySelector('.scrim')).not.toBeNull();
+    expect(root(el).querySelector('.scrim')).toBeNull();
+  });
+
+  it('backs the wide status line and each orb label with a plate', async () => {
+    const el = await mount(TAG, { variant: 'wide', orbs }, fakeHass({ states }));
+    expect(root(el).querySelector('.status')!.classList.contains('textplate')).toBe(true);
+    const items = root(el).querySelectorAll('.orbitem');
+    expect(items.length).toBe(3);
+    for (const it of Array.from(items)) {
+      const plate = it.querySelector('.textplate')!;
+      expect(plate).not.toBeNull();
+      expect(plate.querySelector('.val')).not.toBeNull();
+      expect(plate.querySelector('.what')).not.toBeNull();
+    }
   });
 
   it('shows the inside temperature too, like the phone header', async () => {
@@ -493,9 +512,21 @@ describe('header scene', () => {
     const reduced = blocks[blocks.length - 1][1];
     const rule = (sel: string, decl: string) =>
       [...reduced.matchAll(/([^{}]+)\{([^}]*)\}/g)].some(([, sels, body]) => sels.split(',').map((x) => x.trim()).includes(sel) && body.includes(decl));
-    for (const c of ['.cloud', '.drop', '.flake', '.flash', '.tw', '.smoke', '.shoot', '.robot', '.win.lit', '.door']) expect(rule(c, 'animation:none'), c).toBe(true);
+    expect(rule('.cloud', 'animation-play-state:paused'), '.cloud paused').toBe(true);
+    expect(rule('.cloud', 'animation:none'), '.cloud keeps its place').toBe(false);
+    for (const c of ['.drop', '.flake', '.flash', '.tw', '.smoke', '.shoot', '.robot', '.win.lit', '.door']) expect(rule(c, 'animation:none'), c).toBe(true);
     for (const c of ['.drop', '.flake', '.flash', '.shoot', '.smoke']) expect(rule(c, 'display:none'), c).toBe(true);
     expect(rule('.door', 'transition:none')).toBe(true);
+  });
+
+  it('drifts clouds one scene unit per step', () => {
+    const travel = (name: string) => {
+      const k = css().match(new RegExp(`@keyframes ${name}\\{from\\{transform:translateX\\((-?\\d+)px\\)\\}to\\{transform:translateX\\((-?\\d+)px\\)\\}\\}`));
+      expect(k, name).not.toBeNull();
+      return Number(k![2]) - Number(k![1]);
+    };
+    expect(css()).toMatch(new RegExp(`\\.cloud\\{[^}]*animation:cloudp [^}]*steps\\(${travel('cloudp')}\\)`));
+    expect(css()).toMatch(new RegExp(`\\.wide \\.cloud\\{[^}]*animation-name:cloudw;[^}]*steps\\(${travel('cloudw')}\\)`));
   });
 
   it('uses no CSS filters', () => {

@@ -1,12 +1,12 @@
 import { html, nothing, css, unsafeCSS, type TemplateResult } from 'lit';
-import { live } from 'lit/directives/live.js';
+import { unsafeSVG } from 'lit/directives/unsafe-svg.js';
 import type { HassState, HomeAssistant } from '../hass-types';
-import { ArcaneCard, ConfigError, callSafely, fireMoreInfo, isObject, parseService, registerCard, stubEntity, v } from './base';
+import { ArcaneCard, ConfigError, callSafely, isObject, parseService, registerCard, stubEntity, v } from './base';
+import { BARD_CSS, bardScene, type Pose } from './bard-sprite';
 import { ARCANE_COPY, fill } from './copy';
 import { num } from './format';
 import { areaOf } from './house';
-import { transportIcon } from './icons';
-import { ARCANE, FONT_BODY, FONT_PIXEL } from './theme';
+import { ARCANE, FONT_PIXEL } from './theme';
 
 const C = ARCANE_COPY;
 const A = ARCANE;
@@ -14,6 +14,27 @@ const u = unsafeCSS;
 const TAG = 'cuest-bard-card';
 const EXPIRY_MS = 3000;
 const MAX_SOURCES = 4;
+const SEGMENTS = 12;
+const VOLUME_STEPS = 10;
+const SECOND = 1000;
+const DEFAULT_STATUS = 'sensor.cuest_bard';
+const ENTITY_ID = /^[a-z0-9_]+\.[a-z0-9_]+$/;
+
+/** Player states in which a speaker counts as awake (the integration uses the same set). */
+export const AWAKE = new Set(['idle', 'on', 'playing', 'paused', 'buffering']);
+/** Run states of `sensor.cuest_bard` while a speaker is being woken and started. */
+const WAKING = ['waking', 'waiting', 'starting'];
+
+export interface Speaker {
+  player: string;
+  name?: string;
+  wake?: string[];
+}
+
+export interface Playlist {
+  name: string;
+  media_id: string;
+}
 
 interface Source {
   name: string;
@@ -22,17 +43,64 @@ interface Source {
 }
 
 interface BardConfig {
-  entity: string;
   name?: string;
+  speakers: Speaker[];
+  playlists: 'favorites' | Playlist[];
+  status_entity: string;
   variant: 'full' | 'compact';
   sources: Source[];
 }
 
+/** The latest `cuest.bard_play` run, as `sensor.cuest_bard` reports it. */
+export interface BardRun {
+  state: string;
+  player: string;
+  media_id: string | null;
+  media_name: string | null;
+  step_started: string | null;
+  error: 'timeout' | 'play_failed' | null;
+  timeout: number | null;
+}
+
 const text = (x: unknown): string => (typeof x === 'string' ? x.trim() : '');
-const RESTING = ['unavailable', 'unknown', 'off'];
-const DELAYS = ['0s', '.2s', '.5s', '.3s', '.7s'];
-const PULSE_HEIGHTS = [40, 90, 60, 75];
-const PULSE_DELAYS = ['0s', '.4s', '.8s', '1.2s'];
+const textOrNull = (x: unknown): string | null => text(x) || null;
+
+/** "1:05": whole seconds as minutes and seconds. */
+const mss = (sec: number): string => {
+  const t = Math.max(0, Math.floor(sec));
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+};
+
+function readWake(x: unknown, where: string): string[] | undefined {
+  if (x === undefined || x === null || x === '') return undefined;
+  const list = Array.isArray(x) ? x : [x];
+  if (!list.every((e) => typeof e === 'string' && ENTITY_ID.test(e))) {
+    throw new ConfigError(`${where}: "wake" must be an entity id or a list of entity ids`);
+  }
+  return list.length ? (list as string[]) : undefined;
+}
+
+function readPlaylists(x: unknown): 'favorites' | Playlist[] {
+  if (x === undefined || x === null || x === 'favorites') return 'favorites';
+  if (!Array.isArray(x)) throw new ConfigError(`${TAG}: "playlists" must be favorites or a list of { name, media_id } items`);
+  return x.map((item) => {
+    if (!isObject(item)) throw new ConfigError(`${TAG}: "playlists" must be favorites or a list of { name, media_id } items`);
+    const where = `${TAG}: "playlists" item`;
+    const name = v.str(item, 'name', where, true) as string;
+    const mediaId = v.str(item, 'media_id', where);
+    if (!mediaId) throw new ConfigError(`${where}: "media_id" is required`);
+    return { name, media_id: mediaId };
+  });
+}
+
+/** Pixel transport glyphs on an 8×8 grid, as in the mockup. */
+const ICON = {
+  prev: html`<svg class="i-prev" viewBox="0 0 8 8" aria-hidden="true"><rect x="1" y="1" width="1" height="6" fill="${A.text}"/><path d="M7 1v6L3 4z" fill="${A.text}"/></svg>`,
+  next: html`<svg class="i-next" viewBox="0 0 8 8" aria-hidden="true"><rect x="6" y="1" width="1" height="6" fill="${A.text}"/><path d="M1 1v6l4-3z" fill="${A.text}"/></svg>`,
+  pause: html`<svg class="i-pause" viewBox="0 0 8 8" aria-hidden="true"><rect x="2" y="1" width="1.5" height="6" fill="${A.ink}"/><rect x="4.5" y="1" width="1.5" height="6" fill="${A.ink}"/></svg>`,
+  play: html`<svg class="i-play" viewBox="0 0 8 8" aria-hidden="true"><path d="M2 1v6l5-3z" fill="${A.ink}"/></svg>`,
+  vol: html`<svg class="i-vol" viewBox="0 0 8 8" aria-hidden="true"><rect x="0" y="3" width="2" height="2" fill="${A.soft}"/><path d="M2 3l3-2v6L2 5z" fill="${A.soft}"/><rect x="6" y="2" width="1" height="4" fill="${A.soft}"/></svg>`,
+};
 
 export class CuestBardCard extends ArcaneCard<BardConfig> {
   readonly tag = TAG;
@@ -40,54 +108,99 @@ export class CuestBardCard extends ArcaneCard<BardConfig> {
   static styles = [
     ...ArcaneCard.styles,
     css`
-      .bard{background:${u(A.bardPanel)};border:2px solid ${u(A.rim)};border-radius:18px;padding:16px;box-sizing:border-box;display:flex;flex-direction:column;gap:12px}
-      .bard.compact{padding:14px;flex-direction:row;align-items:center;gap:12px}
-      .head{display:flex;align-items:center;gap:12px}
-      .compact .head{flex:1;min-width:0}
-      .bars{display:flex;align-items:flex-end;justify-content:center;gap:3px;box-sizing:border-box;flex:none}
-      .bars.big{width:64px;height:64px;border-radius:12px;background:${u(A.panel)};border:2px solid ${u(A.gold)};padding:10px}
-      .bars.small{width:44px;height:40px}
-      .bars i{display:block;background:${u(A.goldText)}}
-      .bars.big i{width:6px;height:100%;transform:scaleY(.3);transform-origin:bottom}
-      .bars.big i.eq{transform:none}
-      .bars.small i{flex:1}
-      .bars.small.idle i{opacity:.55}
-      .title{flex:1;min-width:0;min-height:44px;display:flex;flex-direction:column;justify-content:center;text-align:left;background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer}
-      .name{display:block;font-family:${u(FONT_PIXEL)};font-weight:500;font-size:18px;color:${u(A.goldText)};overflow-wrap:anywhere}
-      .compact .name{font-size:16px}
-      .sub{display:block;font-size:13px;color:${u(A.soft)};overflow-wrap:anywhere}
-      .compact .sub{font-size:12px}
-      .track{height:6px;background:${u(A.controlBorder)};border-radius:3px;overflow:hidden}
-      .fill{height:100%;background:linear-gradient(90deg,${u(A.glowTo)},${u(A.glowFrom)});border-radius:3px}
-      .ctls{display:flex;align-items:center;justify-content:center;gap:16px}
-      .ctl{width:48px;height:48px;min-width:48px;min-height:48px;border-radius:999px;border:2px solid ${u(A.controlBorder)};background:transparent;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer;color:${u(A.text)}}
-      .main{width:62px;height:62px;min-width:62px;min-height:62px;border-radius:999px;border:3px solid ${u(A.gold)};background:${u(A.goldText)};display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer;flex:none}
-      .compact .main{width:48px;height:48px;min-width:48px;min-height:48px;border:0}
-      button:disabled,input:disabled,button[aria-disabled="true"]{opacity:.45;cursor:default}
-      label.vol{display:flex;align-items:center;gap:10px;font-size:13px}
-      input[type="range"]{flex:1;min-height:44px;margin:0;accent-color:${u(A.goldText)}}
-      .srcs{display:flex;gap:8px}
-      .src{flex:1;min-height:44px;border:2px solid ${u(A.controlBorder)};background:transparent;color:${u(A.text)};border-radius:12px;font:600 13px ${u(FONT_BODY)};cursor:pointer;padding:0 8px}
-      .note{margin:0;font-size:13px;color:${u(A.soft)}}
+      :host{display:block}
+      .bard{display:flex;flex-direction:column;gap:12px;box-sizing:border-box;background:${u(A.panel)};border:2px solid ${u(A.panelBorder)};border-radius:14px;padding:12px;color:${u(A.text)}}
+      .bard.on{border-color:${u(A.gold)}}
+      .scene{aspect-ratio:64/30;width:100%;box-sizing:border-box;border-radius:10px;overflow:hidden;border:2px solid ${u(A.rim)};background:#0E1124}
+      .scene svg{display:block;width:100%;height:100%}
+      .txt{display:flex;flex-direction:column;gap:3px;min-width:0}
+      .who{font-size:13px;color:${u(A.muted)};overflow-wrap:anywhere}
+      .title{font-weight:700;font-size:17px;line-height:1.25;overflow-wrap:anywhere}
+      .state{font:700 19px/1.15 ${u(FONT_PIXEL)};color:${u(A.goldText)};overflow-wrap:anywhere}
+      .state.dim{color:${u(A.soft)}}
+      .sub{font-size:13px;color:${u(A.soft)};overflow-wrap:anywhere}
+      .spk{align-self:flex-start;max-width:100%;box-sizing:border-box;margin-top:4px;font-size:13px;padding:5px 10px;border-radius:999px;border:2px solid ${u(A.controlBorder)};color:${u(A.soft)};display:inline-flex;gap:6px;align-items:center;overflow-wrap:anywhere}
+      .spk.on{border-color:${u(A.gold)};color:${u(A.goldText)}}
+      .spk i{flex:none;width:8px;height:8px;background:${u(A.controlBorder)}}
+      .spk.on i{background:${u(A.staminaOk)}}
+      .steps{display:flex;flex-direction:column;gap:3px;font-size:13px;margin-top:4px}
+      .ok{color:${u(A.staminaOk)}}
+      .now{color:${u(A.goldText)}}
+      .wait{color:${u(A.muted)}}
+      .song{display:flex;flex-direction:column;gap:4px}
+      .bar{display:flex;gap:2px}
+      .bar i{flex:1;height:6px;background:${u(A.track)}}
+      .bar i.on{background:${u(A.goldText)}}
+      .bar.blink i.on{animation:bd-blink 1s steps(2) infinite}
+      @keyframes bd-blink{50%{opacity:.35}}
+      .times{display:flex;justify-content:space-between;font-size:12px;color:${u(A.muted)};font-variant-numeric:tabular-nums}
+      .ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+      .btn{width:44px;height:44px;min-width:44px;min-height:44px;flex:none;box-sizing:border-box;display:grid;place-items:center;padding:0;border-radius:10px;border:2px solid ${u(A.controlBorder)};background:${u(A.bardPanel)};cursor:pointer;touch-action:manipulation}
+      .btn.big{width:52px;height:52px;border-radius:12px;background:${u(A.gold)};border-color:${u(A.rim)};box-shadow:0 3px 0 ${u(A.rim)}}
+      .btn.big:active{transform:translateY(3px);box-shadow:none}
+      .btn svg{width:20px;height:20px}
+      .vol{display:flex;flex:1 1 200px;align-items:center;min-width:0}
+      .vol svg{flex:none;width:18px;height:18px;margin-right:6px}
+      .vol button{flex:1;min-width:0;min-height:44px;padding:0 1px;border:0;background:none;display:flex;align-items:center;cursor:pointer;touch-action:manipulation}
+      .vol button i{display:block;width:100%;height:12px;background:${u(A.track)}}
+      .vol button.on i{background:${u(A.soft)}}
+      button:focus-visible{outline:2px solid ${u(A.goldText)};outline-offset:2px}
+      button[aria-disabled='true']{opacity:.5;cursor:progress}
+      .ctl svg{shape-rendering:crispEdges}
+      .msg{margin:0;font-size:13px;color:${u(A.soft)}}
+      @media (prefers-reduced-motion: reduce){.bar.blink i.on{animation:none}}
+      ${u(BARD_CSS)}
     `,
   ];
 
+  /** Index of the selected speaker in `config.speakers`. */
+  private _speaker = 0;
   private _busy = new Set<string>();
+  /** True after a call failed, until the next tap. */
   private _note = false;
   private _volPending: number | null = null;
   private _volSent: number | null = null;
   private _volQueued: number | null = null;
   private _volInflight = false;
   private _volGen = 0;
+  /** The player the volume queue belongs to; a different selected player starts it afresh. */
+  private _volFor?: string;
   private _expiry?: ReturnType<typeof setTimeout>;
+  /** Re-renders the song bar once a second while music plays. */
+  private _tick?: ReturnType<typeof setInterval>;
+  /** The scene string for the current pose and cover; a new one restarts its animations, so it is kept while they hold. */
+  private _scene?: { pose: Pose; cover: string | null; svg: string };
 
   static getStubConfig(h?: HomeAssistant): object {
     return { entity: stubEntity(h, [(id) => id.startsWith('media_player.')], 'media_player.living_room') };
   }
 
   protected validate(raw: Record<string, unknown>): BardConfig {
-    const entity = v.entity(raw, 'entity', TAG, ['media_player'], true) as string;
-    const cfg: BardConfig = { entity, variant: v.oneOf(raw, 'variant', TAG, ['full', 'compact'] as const, 'full'), sources: [] };
+    const speakers: Speaker[] = [];
+    for (const item of v.list(raw, 'speakers', TAG)) {
+      if (!isObject(item)) throw new ConfigError(`${TAG}: "speakers" must be a list of { player, name, wake } items`);
+      const where = `${TAG}: "speakers" item`;
+      const player = v.entity(item, 'player', where, ['media_player']);
+      if (!player) throw new ConfigError(`${where}: "player" is required`);
+      const sp: Speaker = { player };
+      const sName = v.str(item, 'name', where);
+      if (sName) sp.name = sName;
+      const wake = readWake(item.wake, where);
+      if (wake) sp.wake = wake;
+      speakers.push(sp);
+    }
+    const entity = v.entity(raw, 'entity', TAG, ['media_player']);
+    if (!speakers.length) {
+      if (!entity) throw new ConfigError(`${TAG}: "speakers" is required (a list of { player } items, or the older "entity")`);
+      speakers.push({ player: entity });
+    }
+    const cfg: BardConfig = {
+      speakers,
+      playlists: readPlaylists(raw.playlists),
+      status_entity: v.entity(raw, 'status_entity', TAG, ['sensor']) ?? DEFAULT_STATUS,
+      variant: v.oneOf(raw, 'variant', TAG, ['full', 'compact'] as const, 'full'),
+      sources: [],
+    };
     const name = v.str(raw, 'name', TAG);
     if (name) cfg.name = name;
     for (const item of v.list(raw, 'sources', TAG, MAX_SOURCES)) {
@@ -106,34 +219,120 @@ export class CuestBardCard extends ArcaneCard<BardConfig> {
     return cfg;
   }
 
-  setConfig(raw: unknown): void {
-    const prev = this.config?.entity;
-    super.setConfig(raw);
-    if (prev !== this.config.entity) this.resetVolume();
-  }
-
   getCardSize(): number {
-    return this.config?.variant === 'compact' ? 2 : 5;
+    return 6;
   }
 
   getGridOptions() {
     return { columns: 12, rows: 'auto' as const };
   }
 
+  /** The selected speaker; the first one when the index is out of range. */
+  private get selected(): Speaker {
+    return this.config.speakers[this._speaker] ?? this.config.speakers[0];
+  }
+
   protected signature(h: HomeAssistant): string {
-    const s = h.states[this.config.entity];
-    return s ? JSON.stringify([s.state, s.attributes, this.nameFor(h)]) : '';
+    const c = this.config;
+    const s = h.states[this.selected.player];
+    const bard = h.states[c.status_entity];
+    return JSON.stringify([
+      this._speaker,
+      s?.state ?? null,
+      s?.attributes ?? null,
+      bard?.state ?? null,
+      bard?.attributes ?? null,
+      c.speakers.map((sp) => [h.states[sp.player]?.state ?? null, this.speakerName(h, sp)]),
+      this.nameFor(h),
+    ]);
+  }
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    this.syncTick();
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
+    this.stopTick();
     // A volume waiting behind an in-flight call goes out now; the in-flight reply is ignored after the reset.
     const queued = this._volQueued;
+    const id = this._volFor;
     const h = this._hass;
     this.resetVolume();
-    if (queued !== null && h) {
-      void callSafely(() => h.callService('media_player', 'volume_set', { entity_id: this.config.entity, volume_level: queued / 100 }));
+    if (queued !== null && h && id) {
+      void callSafely(() => h.callService('media_player', 'volume_set', { entity_id: id, volume_level: queued / 100 }));
     }
+  }
+
+  protected willUpdate(): void {
+    if (!this.config) return;
+    const id = this.selected.player;
+    if (id !== this._volFor) {
+      this.resetVolume();
+      this._volFor = id;
+    }
+  }
+
+  protected updated(): void {
+    this.syncTick();
+  }
+
+  /** Ticks once a second while the selected player plays, so the song bar moves; no timer otherwise. */
+  private syncTick(): void {
+    const playing = this.isConnected && !!this.config && this._hass?.states[this.selected.player]?.state === 'playing';
+    if (playing && this._tick === undefined) this._tick = setInterval(() => this.requestUpdate(), SECOND);
+    else if (!playing) this.stopTick();
+  }
+
+  private stopTick(): void {
+    if (this._tick !== undefined) clearInterval(this._tick);
+    this._tick = undefined;
+  }
+
+  /** The status sensor's run, only when it is about the selected speaker; null otherwise. */
+  _run(): BardRun | null {
+    const h = this._hass;
+    if (!h || !this.config) return null;
+    const s = h.states[this.config.status_entity];
+    const a = s?.attributes;
+    if (!s || !a || a.player !== this.selected.player) return null;
+    return {
+      state: s.state,
+      player: a.player as string,
+      media_id: textOrNull(a.media_id),
+      media_name: textOrNull(a.media_name),
+      step_started: textOrNull(a.step_started),
+      error: a.error === 'timeout' || a.error === 'play_failed' ? a.error : null,
+      timeout: num(a.timeout),
+    };
+  }
+
+  /** Wakes `speaker` if needed and plays: `cuest.bard_play` with its player, its wake entities and `extra`. */
+  async _callPlay(speaker: Speaker, extra: Record<string, unknown>): Promise<void> {
+    const h = this._hass;
+    if (!h) return;
+    this._note = false;
+    this.requestUpdate();
+    const data: Record<string, unknown> = { player: speaker.player, ...(speaker.wake ? { wake: speaker.wake } : {}), ...extra };
+    const ok = await callSafely(() => h.callService('cuest', 'bard_play', data));
+    if (!ok) {
+      this._note = true;
+      this.requestUpdate();
+    }
+  }
+
+  /** The card's name: config, else the area of the first speaker, else its friendly name. */
+  private nameFor(h: HomeAssistant): string {
+    if (this.config.name) return this.config.name;
+    const first = this.config.speakers[0].player;
+    const area = areaOf(h, first);
+    const an = area ? h.areas?.[area]?.name : undefined;
+    return an || text(h.states[first]?.attributes.friendly_name) || first;
+  }
+
+  private speakerName(h: HomeAssistant, sp: Speaker): string {
+    return sp.name || text(h.states[sp.player]?.attributes.friendly_name) || sp.player;
   }
 
   private resetVolume(): void {
@@ -144,13 +343,6 @@ export class CuestBardCard extends ArcaneCard<BardConfig> {
     this._volQueued = null;
     this._volInflight = false;
     this._volGen++;
-  }
-
-  private nameFor(h: HomeAssistant): string {
-    if (this.config.name) return this.config.name;
-    const area = areaOf(h, this.config.entity);
-    const an = area ? h.areas?.[area]?.name : undefined;
-    return an || text(h.states[this.config.entity]?.attributes.friendly_name) || this.config.entity;
   }
 
   private run(key: string, call: () => Promise<unknown>): void {
@@ -165,14 +357,15 @@ export class CuestBardCard extends ArcaneCard<BardConfig> {
     });
   }
 
-  private service(domain: string, service: string, key: string, data: Record<string, unknown>): void {
+  private media(service: string, key: string): void {
     const h = this._hass;
     if (!h) return;
-    this.run(key, () => h.callService(domain, service, data));
+    const id = this.selected.player;
+    this.run(key, () => h.callService('media_player', service, { entity_id: id }));
   }
 
+  /** `pct` is 0–100; one volume segment is 10. */
   private changeVolume(pct: number): void {
-    if (!Number.isFinite(pct)) return;
     this._volPending = pct;
     this._note = false;
     if (this._expiry !== undefined) clearTimeout(this._expiry);
@@ -184,11 +377,12 @@ export class CuestBardCard extends ArcaneCard<BardConfig> {
 
   private sendVolume(pct: number): void {
     const h = this._hass;
-    if (!h || pct === this._volSent) return this.armExpiry();
+    const id = this._volFor;
+    if (!h || !id || pct === this._volSent) return this.armExpiry();
     this._volSent = pct;
     this._volInflight = true;
     const gen = this._volGen;
-    void callSafely(() => h.callService('media_player', 'volume_set', { entity_id: this.config.entity, volume_level: pct / 100 })).then((ok) => {
+    void callSafely(() => h.callService('media_player', 'volume_set', { entity_id: id, volume_level: pct / 100 })).then((ok) => {
       if (gen !== this._volGen) return;
       this._volInflight = false;
       const q = this._volQueued;
@@ -210,7 +404,7 @@ export class CuestBardCard extends ArcaneCard<BardConfig> {
     });
   }
 
-  /** Without a hass echo the slider goes back to the player's own level. */
+  /** Without a hass echo the segments go back to the player's own level. */
   private armExpiry(): void {
     if (this._expiry !== undefined) clearTimeout(this._expiry);
     this._expiry = setTimeout(() => {
@@ -221,79 +415,127 @@ export class CuestBardCard extends ArcaneCard<BardConfig> {
     }, EXPIRY_MS);
   }
 
-  private progress(s: HassState): number | null {
+  /** Live position and duration in seconds; null without a usable duration. */
+  private progress(s: HassState): { pos: number; dur: number } | null {
     const dur = num(s.attributes.media_duration);
     if (dur === null || dur <= 0) return null;
     let pos = num(s.attributes.media_position) ?? 0;
     const stamp = typeof s.attributes.media_position_updated_at === 'string' ? Date.parse(s.attributes.media_position_updated_at) : NaN;
-    if (s.state === 'playing' && Number.isFinite(stamp)) pos += Math.max(0, (Date.now() - stamp) / 1000);
-    return Number((Math.min(100, Math.max(0, (pos / dur) * 100))).toFixed(1));
+    if (s.state === 'playing' && Number.isFinite(stamp)) pos += Math.max(0, (Date.now() - stamp) / SECOND);
+    return { pos: Math.min(dur, Math.max(0, pos)), dur };
   }
 
-  private subline(s: HassState, resting: boolean): string {
-    if (resting) return C.bardResting;
-    const title = text(s.attributes.media_title);
-    if (s.state !== 'playing' || !title) return C.bardIdle;
-    const by = text(s.attributes.media_artist) || text(s.attributes.app_name);
-    return by ? `${title} · ${by}` : title;
+  private scene(pose: Pose, cover: string | null): string {
+    const sc = this._scene;
+    if (sc?.pose !== pose || sc.cover !== cover) this._scene = { pose, cover, svg: bardScene(pose, cover) };
+    return this._scene!.svg;
   }
 
-  private bars(playing: boolean, compact: boolean): TemplateResult {
-    if (compact) {
-      return html`<div class="bars small ${playing ? '' : 'idle'}" aria-hidden="true">${PULSE_HEIGHTS.map(
-        (hgt, i) => html`<i class="${playing ? 'pulse' : ''}" style="height:${hgt}%;animation-delay:${PULSE_DELAYS[i]}"></i>`,
-      )}</div>`;
-    }
-    return html`<div class="bars big" aria-hidden="true">${DELAYS.map((d) => html`<i class="${playing ? 'eq' : ''}" style="animation-delay:${d}"></i>`)}</div>`;
+  private chip(h: HomeAssistant, sp: Speaker): TemplateResult {
+    const awake = AWAKE.has(h.states[sp.player]?.state ?? '');
+    return html`<span class="spk ${awake ? 'on' : ''}"><i aria-hidden="true"></i>${this.speakerName(h, sp)}</span>`;
+  }
+
+  private segments(filled: number): TemplateResult {
+    return html`${Array.from({ length: SEGMENTS }, (_, i) => html`<i class=${i < filled ? 'on' : ''}></i>`)}`;
+  }
+
+  private wakingText(h: HomeAssistant, sp: Speaker, run: BardRun): TemplateResult {
+    const step = WAKING.indexOf(run.state);
+    const labels = [C.bardStepOn, C.bardStepWait, fill(C.bardStepStart, { name: run.media_name ?? run.media_id ?? '' }).trim()];
+    return html`<div class="txt">
+      <span class="who">${fill(C.bardTitle, { name: this.nameFor(h) })}</span>
+      <span class="state">${fill(C.bardWaking, { speaker: this.speakerName(h, sp) })}</span>
+      <div class="steps">${labels.map((label, i) =>
+        i < step ? html`<span class="ok">✓ ${label}</span>` : i === step ? html`<span class="now">◆ ${label}</span>` : html`<span class="wait">◇ ${label}</span>`,
+      )}</div>
+    </div>`;
+  }
+
+  private idleText(h: HomeAssistant, sp: Speaker): TemplateResult {
+    return html`<div class="txt">
+      <span class="who">${fill(C.bardTitle, { name: this.nameFor(h) })}</span>
+      <span class="state dim">${C.bardDozing}</span>
+      <span class="sub">${C.bardPick}</span>
+      ${this.chip(h, sp)}
+    </div>`;
+  }
+
+  private mediaText(h: HomeAssistant, sp: Speaker, s: HassState, run: BardRun | null): TemplateResult {
+    const title = text(s.attributes.media_title) || fill(C.bardTitle, { name: this.nameFor(h) });
+    const artist = text(s.attributes.media_artist);
+    const playlist = text(s.attributes.media_playlist) || run?.media_name || '';
+    return html`<div class="txt">
+      <span class="title">${title}</span>
+      ${artist ? html`<span class="sub">${artist}</span>` : nothing}
+      ${playlist ? html`<span class="who">${fill(C.bardFrom, { playlist })}</span>` : nothing}
+      ${this.chip(h, sp)}
+    </div>`;
+  }
+
+  private song(s: HassState): TemplateResult | typeof nothing {
+    const p = this.progress(s);
+    if (!p) return nothing;
+    const filled = Math.round((SEGMENTS * p.pos) / p.dur);
+    return html`<div class="song">
+      <div class="bar" role="progressbar" aria-label="${C.bardProgress}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round((100 * p.pos) / p.dur)}">${this.segments(filled)}</div>
+      <div class="times"><span>${mss(p.pos)}</span><span>${mss(p.dur)}</span></div>
+    </div>`;
+  }
+
+  private controls(s: HassState): TemplateResult {
+    const playing = s.state === 'playing';
+    const busy = (k: string) => (this._busy.has(k) ? 'true' : nothing);
+    const level = num(s.attributes.volume_level);
+    const pct = this._volPending ?? (level === null ? 0 : Math.round(Math.min(1, Math.max(0, level)) * 100));
+    const filled = Math.round(pct / 10);
+    return html`<div class="ctl">
+      <button type="button" class="btn" aria-label="${C.bardPrev}" aria-disabled=${busy('prev')} @click=${() => this.media('media_previous_track', 'prev')}>${ICON.prev}</button>
+      <button type="button" class="btn big" aria-label="${playing ? C.bardPause : C.bardPlay}" aria-disabled=${busy('pp')} @click=${() => this.media('media_play_pause', 'pp')}>${playing ? ICON.pause : ICON.play}</button>
+      <button type="button" class="btn" aria-label="${C.bardNext}" aria-disabled=${busy('next')} @click=${() => this.media('media_next_track', 'next')}>${ICON.next}</button>
+      <div class="vol" role="group" aria-label="${C.bardVolume}">${ICON.vol}${Array.from({ length: VOLUME_STEPS }, (_, i) => {
+        const n = i + 1;
+        return html`<button type="button" class=${n <= filled ? 'on' : ''} aria-label="${fill(C.bardVolumeSet, { n })}" @click=${() => this.changeVolume(n * 10)}><i></i></button>`;
+      })}</div>
+    </div>`;
   }
 
   protected render(): TemplateResult | typeof nothing {
     const h = this._hass;
     if (!h || !this.config) return nothing;
-    const id = this.config.entity;
-    const s = h.states[id];
-    if (!s) return html`${this.missing(id)}`;
-    const compact = this.config.variant === 'compact';
-    const resting = RESTING.includes(s.state);
-    const playing = s.state === 'playing';
-    const busy = (k: string): boolean => this._busy.has(k);
-    const pp = playing ? C.bardPause : C.bardPlay;
-    const main = html`<button type="button" class="main" aria-label="${pp}" ?disabled=${resting} aria-disabled="${busy('pp') ? 'true' : nothing}" @click=${() => this.service('media_player', 'media_play_pause', 'pp', { entity_id: id })}>${transportIcon(playing ? 'pause' : 'play', compact ? 20 : 22, A.bardPanel)}</button>`;
-    const head = html`<div class="head">
-      ${this.bars(playing && !resting, compact)}
-      <button type="button" class="title" @click=${() => fireMoreInfo(this, id)}>
-        <span class="name">${this.nameLine(h)}</span><span class="sub">${this.subline(s, resting)}</span>
-      </button>
+    const sp = this.selected;
+    const s = h.states[sp.player];
+    const run = this._run();
+    const step = run ? WAKING.indexOf(run.state) : -1;
+    const media = !!s && (s.state === 'playing' || s.state === 'paused');
+    let pose: Pose;
+    let body: TemplateResult;
+    let below: TemplateResult | typeof nothing = nothing;
+    if (step >= 0) {
+      pose = 'wake';
+      body = this.wakingText(h, sp, run!);
+      below = html`<div class="bar blink" aria-hidden="true">${this.segments(4 * (step + 1))}</div>`;
+    } else if (run?.state === 'failed') {
+      pose = 'failed';
+      body = s ? this.idleText(h, sp) : this.missing(sp.player);
+    } else if (s && media) {
+      pose = s.state === 'playing' ? 'play' : 'wake';
+      body = this.mediaText(h, sp, s, run);
+      below = html`${this.song(s)}${this.controls(s)}`;
+    } else {
+      pose = 'sleep';
+      body = s ? this.idleText(h, sp) : this.missing(sp.player);
+    }
+    const cover = textOrNull(s?.attributes.entity_picture);
+    const on = step >= 0 || s?.state === 'playing';
+    // The fanfare banner goes above the scene; the scroll shelf after the controls, before the note.
+    return html`<div class="bard ${on ? 'on' : ''}">
+      <div class="scene">${unsafeSVG(this.scene(pose, cover))}</div>
+      ${body}
+      ${below}
+      ${this._note ? html`<p class="msg" role="status">${C.bardFailed}</p>` : nothing}
     </div>`;
-    const note = this._note ? html`<p class="note" role="status">${C.bardFailed}</p>` : nothing;
-    if (compact) return html`<div class="bard compact">${head}${main}${note}</div>`;
-    const pct = resting ? null : this.progress(s);
-    const level = num(s.attributes.volume_level);
-    const vol = this._volPending ?? (level === null ? 0 : Math.round(Math.min(1, Math.max(0, level)) * 100));
-    return html`<div class="bard">
-      ${head}
-      ${pct === null ? nothing : html`<div class="track" role="progressbar" aria-label="${C.bardProgress}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}"><div class="fill" style="width:${pct}%"></div></div>`}
-      <div class="ctls">
-        <button type="button" class="ctl" aria-label="${C.bardPrev}" ?disabled=${resting} aria-disabled="${busy('prev') ? 'true' : nothing}" @click=${() => this.service('media_player', 'media_previous_track', 'prev', { entity_id: id })}>${transportIcon('prev', 18, A.text)}</button>
-        ${main}
-        <button type="button" class="ctl" aria-label="${C.bardNext}" ?disabled=${resting} aria-disabled="${busy('next') ? 'true' : nothing}" @click=${() => this.service('media_player', 'media_next_track', 'next', { entity_id: id })}>${transportIcon('next', 18, A.text)}</button>
-      </div>
-      <label class="vol">${C.bardVolume}<input type="range" min="0" max="100" step="1" aria-label="${C.bardVolume}" .value=${live(String(vol))} ?disabled=${resting} @change=${(e: Event) => this.changeVolume(Number((e.target as HTMLInputElement).value))} /></label>
-      ${this.config.sources.length
-        ? html`<div class="srcs">${this.config.sources.map((src, i) => html`<button type="button" class="src" ?disabled=${resting} aria-disabled="${busy(`src${i}`) ? 'true' : nothing}" @click=${() => this.callSource(src, i)}>${src.name}</button>`)}</div>`
-        : nothing}
-      ${note}
-    </div>`;
-  }
-
-  private nameLine(h: HomeAssistant): string {
-    return fill(C.bardTitle, { name: this.nameFor(h) });
-  }
-
-  private callSource(src: Source, i: number): void {
-    const [d, s] = parseService(src.service, TAG);
-    this.service(d, s, `src${i}`, src.data ? { ...src.data } : {});
   }
 }
 
-registerCard(TAG, CuestBardCard, { name: 'Cuest bard', description: 'A media player with an equaliser, controls, volume and source buttons.' });
+registerCard(TAG, CuestBardCard, { name: 'Cuest bard', description: 'A pixel bard on a tavern stage who plays your Music Assistant playlists.' });

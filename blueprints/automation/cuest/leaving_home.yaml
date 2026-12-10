@@ -120,6 +120,15 @@ variables:
   message: !input message
   and_word: !input and_word
   tag: "cuest-leaving-{{ this.entity_id.split('.')[1] }}"
+conditions:
+  # Once per leave: a phone that drops to `unknown` for a moment makes the
+  # trigger fire again, but the number of people home (zone.home) does not
+  # change, so only run when it changed since the last run.
+  - condition: template
+    value_template: >-
+      {% set z = states.zone.home %}
+      {% set last = this.attributes.last_triggered if this is defined and this.attributes is defined else none %}
+      {{ z is none or last is none or z.last_changed > last }}
 actions:
   # A light or switch that does not answer must not stop the window message.
   - action: light.turn_off

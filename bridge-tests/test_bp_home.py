@@ -439,3 +439,33 @@ async def test_smoke_german_wording(blueprints, freezer) -> None:
         ("Rauchalarm", "Rauch: Feuermelder Rauch. Licht ist an. Raus hier."),
         ("Entwarnung", "Feuermelder Rauch: kein Rauch mehr."),
     ]
+
+
+async def test_leaving_runs_once_while_a_phone_flickers(blueprints, freezer) -> None:
+    """A phone that drops to unknown for a second must not count as a new leave."""
+    hass = blueprints
+    from homeassistant.setup import async_setup_component
+    assert await async_setup_component(hass, "zone", {})
+    phone, off, _ = await _leaving(hass, freezer)
+    await _open(hass, KUECHE)
+    await _away(hass, freezer, "2026-12-08 11:00")
+    await at(hass, freezer, "2026-12-08 11:05")
+    assert len(off) == 1 and len(_messages(phone)) == 1
+    for minute in ("11:20", "11:40", "12:00"):
+        await _away(hass, freezer, f"2026-12-08 {minute}", ADA, state="unknown")
+        await _away(hass, freezer, f"2026-12-08 {minute}", ADA)
+        await at(hass, freezer, f"2026-12-08 {minute[:3]}{int(minute[3:]) + 6:02d}")
+    assert len(off) == 1 and len(_messages(phone)) == 1
+
+
+async def test_leaving_again_after_coming_home(blueprints, freezer) -> None:
+    hass = blueprints
+    from homeassistant.setup import async_setup_component
+    assert await async_setup_component(hass, "zone", {})
+    _, off, _ = await _leaving(hass, freezer)
+    await _away(hass, freezer, "2026-12-08 11:00")
+    await at(hass, freezer, "2026-12-08 11:05")
+    await _away(hass, freezer, "2026-12-08 15:00", ADA, state="home")
+    await _away(hass, freezer, "2026-12-08 16:00", ADA)
+    await at(hass, freezer, "2026-12-08 16:05")
+    assert len(off) == 2

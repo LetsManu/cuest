@@ -760,6 +760,12 @@ There are no quiet hours here: you just left, so you want to know at once,
 whatever the time. A light or switch that does not answer does not stop the
 window message.
 
+It runs once per leave. A phone that drops to `unknown` for a moment while you
+are out (the Companion app reconnecting on mobile data) does not count as
+leaving again: the blueprint only runs when the number of people home
+(`zone.home`) changed since its last run, so it runs again only after someone
+came home.
+
 **Without Cuest and with Cuest:** this blueprint does the same either way.
 
 | Input | What it does | Default |

@@ -1,4 +1,5 @@
 import type { HomeAssistant } from '../hass-types';
+import { clockZone } from './format';
 
 /** Pure sun and sky maths for the alpine village. Nothing here touches the DOM. */
 
@@ -65,10 +66,33 @@ export interface SunInfo {
 
 const DAY_MS = 86_400_000;
 
-/** Clock-only sun: day from 07:00 to 19:00 local time. */
-function clockSun(now: number): SunInfo {
+const HOURS = new Map<string, Intl.DateTimeFormat | null>();
+
+/** Local hour of day (fractional) in `zone`, or in the browser's zone when it is missing or unknown. */
+function hourOfDay(now: number, zone: string | undefined): number {
+  let f = zone ? HOURS.get(zone) : null;
+  if (zone && f === undefined) {
+    try {
+      f = new Intl.DateTimeFormat('en', { hour: 'numeric', minute: 'numeric', hourCycle: 'h23', timeZone: zone });
+    } catch {
+      f = null;
+    }
+    HOURS.set(zone, f);
+  }
+  if (f) {
+    const parts = f.formatToParts(new Date(now));
+    const get = (t: string) => Number(parts.find((p) => p.type === t)?.value);
+    const h = get('hour');
+    const m = get('minute');
+    if (Number.isFinite(h) && Number.isFinite(m)) return (h % 24) + m / 60;
+  }
   const d = new Date(now);
-  const t = d.getHours() + d.getMinutes() / 60;
+  return d.getHours() + d.getMinutes() / 60;
+}
+
+/** Clock-only sun: day from 07:00 to 19:00 local time. */
+function clockSun(now: number, zone: string | undefined): SunInfo {
+  const t = hourOfDay(now, zone);
   if (t >= 7 && t < 19) {
     const p = (t - 7) / 12;
     return { elevation: 35 * Math.sin(Math.PI * p), dayProgress: p, nightProgress: 0 };
@@ -77,13 +101,13 @@ function clockSun(now: number): SunInfo {
   return { elevation: -40 * Math.sin(Math.PI * nf), dayProgress: t >= 19 ? 1 : 0, nightProgress: nf };
 }
 
-/** Sun elevation and day/night progress from a sun entity, with a clock fallback. */
+/** Sun elevation and day/night progress from a sun entity, with a clock fallback in Home Assistant's zone. */
 export function sunInfo(h: HomeAssistant, id: string | undefined, now: number): SunInfo {
   const s = id ? h.states[id] : undefined;
   const usable = s !== undefined && s.state !== 'unavailable' && s.state !== 'unknown';
   const raw = usable ? s.attributes?.elevation : undefined;
   const elevation = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN;
-  const clock = clockSun(now);
+  const clock = clockSun(now, clockZone(h.locale, h.config));
   if (!usable || !Number.isFinite(elevation)) return clock;
   const rising = Date.parse(String(s.attributes?.next_rising));
   const setting = Date.parse(String(s.attributes?.next_setting));

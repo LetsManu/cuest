@@ -62,6 +62,21 @@ describe('sunInfo', () => {
     expect(sunInfo(dawn, 'sun.sun', at(7)).dayProgress).toBe(0);
     expect(sunInfo(dusk, 'sun.sun', at(16, 30)).dayProgress).toBe(1);
   });
+  it('runs the clock fallback in the Home Assistant time zone', () => {
+    // 12:00 UTC is 21:00 in Tokyo (night) and 07:00 in New York (sunrise).
+    const noonUtc = Date.UTC(2026, 11, 10, 12, 0);
+    const tz = (time_zone: string, local = false) =>
+      Object.assign(fakeHass(), { config: { time_zone }, locale: { language: 'en', ...(local ? { time_zone: 'local' } : {}) } });
+    expect(sunInfo(tz('Asia/Tokyo'), undefined, noonUtc).elevation).toBeLessThan(0);
+    expect(sunInfo(tz('Asia/Tokyo'), undefined, noonUtc).dayProgress).toBe(1);
+    const ny = sunInfo(tz('America/New_York'), undefined, noonUtc);
+    expect(ny.dayProgress).toBe(0);
+    expect(Math.abs(ny.elevation)).toBeLessThan(0.01);
+    // The profile's "local" setting and an unknown zone use the browser's zone.
+    const browser = sunInfo(fakeHass(), undefined, noonUtc);
+    expect(sunInfo(tz('Asia/Tokyo', true), undefined, noonUtc)).toEqual(browser);
+    expect(sunInfo(tz('Not/AZone'), undefined, noonUtc)).toEqual(browser);
+  });
   it('pins dayProgress in the clock fallback: 0 before 07:00, 1 after 19:00', () => {
     expect(sunInfo(fakeHass(), undefined, at(1)).dayProgress).toBe(0);
     expect(sunInfo(fakeHass(), undefined, at(6, 30)).dayProgress).toBe(0);

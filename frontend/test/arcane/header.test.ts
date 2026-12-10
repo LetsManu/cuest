@@ -121,11 +121,17 @@ describe('header phone', () => {
     expect(root(el).querySelector('h1')!.classList.contains('textplate')).toBe(false);
     const rule = css().match(/\.textplate\{([^}]*)\}/);
     expect(rule).not.toBeNull();
-    expect(rule![1]).toMatch(/background:rgba\(12,\s*14,\s*32,\s*\.55\)/);
+    expect(rule![1]).toMatch(/background:rgba\(12,\s*14,\s*32,\s*\.62\)/);
     expect(rule![1]).toMatch(/border-radius:6px/);
     expect(rule![1]).toMatch(/padding:2px 8px/);
     expect(rule![1]).toMatch(/width:fit-content/);
     expect(css()).toMatch(/text-shadow:0 1px 0 rgba\(0,\s*0,\s*0,\s*\.55\),\s*0 0 3px rgba\(0,\s*0,\s*0,\s*\.45\)/);
+  });
+
+  it('outlines the title two units wide on every side', () => {
+    const rule = css().match(/\.sky h1\{text-shadow:([^}]*)\}/);
+    expect(rule).not.toBeNull();
+    for (const off of ['2px 0 0', '-2px 0 0', '0 2px 0', '0 -2px 0', '2px 2px 0', '-2px -2px 0']) expect(rule![1], off).toContain(off);
   });
 
   it('is a rounded card like the others', async () => {
@@ -402,6 +408,16 @@ describe('header scene', () => {
       expect(root(night).querySelector('g.sun'), variant).toBeNull();
       expect(root(night).querySelectorAll('.shoot').length, variant).toBeGreaterThanOrEqual(2);
     }
+  });
+
+  it('sends shooting stars only under a clear, dark sky', async () => {
+    const w = (s: string) => fakeHass({ states: { 'weather.w': st(s), ...NIGHT } });
+    for (const s of ['cloudy', 'snowy', 'rainy', 'fog']) {
+      const el = await mount(TAG, { weather: 'weather.w' }, w(s));
+      expect(root(el).querySelectorAll('.shoot').length, s).toBe(0);
+    }
+    const clear = await mount(TAG, { weather: 'weather.w' }, w('partlycloudy'));
+    expect(root(clear).querySelectorAll('.shoot').length).toBeGreaterThan(0);
   });
 
   it('reads the sun from a configured entity and rejects a bad id', async () => {

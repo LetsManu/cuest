@@ -48,6 +48,9 @@ const SHOOTS = [
 ];
 
 /** Sun values rounded to the steps the scene follows: 1° of elevation, 2 % of the day or the night. */
+/** Shooting stars need a clear, dark sky: at least half the star opacity. */
+const SHOOT_MIN_STARS = 0.5;
+
 const sunSteps = (s: SunInfo): number[] => [Math.round(s.elevation), Math.round(s.dayProgress * 50), Math.round(s.nightProgress * 50)];
 
 export class CuestArcaneHeader extends ArcaneCard<HeaderConfig> {
@@ -65,15 +68,15 @@ export class CuestArcaneHeader extends ArcaneCard<HeaderConfig> {
       .sky.phone{height:210px}
       .sky.wide{min-height:170px}
       .village{position:absolute;left:0;bottom:0;width:100%;height:100%;pointer-events:none}
-      .textplate{display:inline-block;width:fit-content;background:rgba(12,14,32,.55);border-radius:6px;padding:2px 8px}
+      .textplate{display:inline-block;width:fit-content;background:rgba(12,14,32,.62);border-radius:6px;padding:2px 8px}
       .titles{display:flex;flex-direction:column;gap:4px}
       .phone .titles{position:absolute;left:16px;top:18px}
       h1{margin:0;font-family:${u(FONT_PIXEL)};font-weight:700;color:${u(A.goldText)};font-size:28px}
       .wide h1{font-size:34px}
-      .status{font-size:13px;color:#F1ECF7}
+      .status{font-size:13px;color:${u(A.headerText)}}
       .wide .status{font-size:14px;margin-top:4px}
       .status,.temps,.orbitem{text-shadow:0 1px 0 rgba(0,0,0,.55),0 0 3px rgba(0,0,0,.45)}
-      .sky h1{text-shadow:1px 0 0 rgba(8,10,24,.9),-1px 0 0 rgba(8,10,24,.9),0 1px 0 rgba(8,10,24,.9),0 -1px 0 rgba(8,10,24,.9),0 2px 0 rgba(0,0,0,.55),0 0 4px rgba(0,0,0,.5)}
+      .sky h1{text-shadow:2px 0 0 rgba(8,10,24,.9),-2px 0 0 rgba(8,10,24,.9),0 2px 0 rgba(8,10,24,.9),0 -2px 0 rgba(8,10,24,.9),2px 2px 0 rgba(8,10,24,.9),-2px 2px 0 rgba(8,10,24,.9),2px -2px 0 rgba(8,10,24,.9),-2px -2px 0 rgba(8,10,24,.9),0 3px 0 rgba(0,0,0,.55),0 0 4px rgba(0,0,0,.5)}
       /* The theme flickers every .win and sizes .star as a 3px HTML span; in the scene only lit windows flicker and a star is one unit. */
       .win{animation:none}
       .win.lit{animation:flicker 4s ease-in-out infinite}
@@ -95,13 +98,13 @@ export class CuestArcaneHeader extends ArcaneCard<HeaderConfig> {
       .heading.section{padding-top:4px;min-height:0}
       .heading .link{flex:none;min-height:44px;background:none;border:0;padding:0 2px;color:${u(A.goldText)};font:600 14px ${u(FONT_BODY)};text-decoration:underline;cursor:pointer}
       .heading .link:hover{color:${u(A.lantern)}}
-      .temps{position:absolute;right:16px;bottom:44px;font-size:12px;color:#F1ECF7;text-align:right}
+      .temps{position:absolute;right:16px;bottom:44px;font-size:12px;color:${u(A.headerText)};text-align:right}
       .inner{max-width:1280px;margin:0 auto;padding:22px 24px;display:flex;flex-wrap:wrap;align-items:center;gap:24px;position:relative}
       .inner .titles{flex:1 1 260px}
       .orbrow{display:flex;gap:22px;flex-wrap:wrap}
       .orbitem{display:flex;align-items:center;gap:10px}
       .orbitem .val{font-family:${u(FONT_BODY)};font-weight:700;font-variant-numeric:tabular-nums;font-size:18px}
-      .orbitem .what{font-size:12px;color:#E6E0EF}
+      .orbitem .what{font-size:12px;color:${u(A.headerMuted)}}
       @container (max-width:600px){
         .inner{padding:16px;gap:12px}
         .orbrow{display:grid;grid-template-columns:repeat(var(--orbs,3),minmax(0,1fr));gap:12px;width:100%}
@@ -270,7 +273,7 @@ export class CuestArcaneHeader extends ArcaneCard<HeaderConfig> {
     const view = VIEW[layout];
     return html`<svg class="village" width="100%" height=${layout === 'phone' ? '210' : '100%'} viewBox=${view.box} preserveAspectRatio=${view.aspect}
         shape-rendering="crispEdges" aria-hidden="true" focusable="false">${unsafeSVG(scene.svg)}${overlays}</svg>
-      ${scene.stars > 0 ? SHOOTS.map((s) => html`<span class="shoot" style="left:${s.left};top:${s.top};animation-duration:${s.dur}s;animation-delay:${s.delay}s"></span>`) : nothing}`;
+      ${scene.stars >= SHOOT_MIN_STARS ? SHOOTS.map((s) => html`<span class="shoot" style="left:${s.left};top:${s.top};animation-duration:${s.dur}s;animation-delay:${s.delay}s"></span>`) : nothing}`;
   }
 
   /** Front door of the chalet: the leaf swings open over a lit doorway; ember once it has been open long. */

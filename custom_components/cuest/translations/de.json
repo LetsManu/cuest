@@ -38,7 +38,7 @@
         "menu_options": {
           "people": "Personen und ihre Handys",
           "devices": "Geräte in deinem Zuhause",
-          "treats": "Belohnungen für das Haus",
+          "treats": "Haus-Extras",
           "celebrations": "Feiern"
         }
       },
@@ -68,15 +68,15 @@
         "description": "Keine neuen Geräte gefunden. Cuest sucht weiter, schau später noch einmal vorbei."
       },
       "treats": {
-        "title": "Belohnungen für das Haus",
-        "description": "Wähle die Szenen, Skripte oder Schalter, die Cuest als Belohnung einschalten darf. Tipp: Für „Gaming-PC für 1 Stunde“ lege in Home Assistant ein Skript an, das ihn einschaltet und nach einer Stunde wieder ausschaltet.",
+        "title": "Haus-Extras",
+        "description": "Wähle die Szenen, Skripte oder Schalter, die Cuest als Haus-Extra einschalten darf. Tipp: Für „Gaming-PC für 1 Stunde“ lege in Home Assistant ein Skript an, das ihn einschaltet und nach einer Stunde wieder ausschaltet.",
         "data": {
-          "entities": "Belohnungen"
+          "entities": "Haus-Extras"
         }
       },
       "treats_item": {
-        "title": "Belohnung: {entity}",
-        "description": "Gib dieser Belohnung einen Namen und einen Preis in Gold.",
+        "title": "Haus-Extra: {entity}",
+        "description": "Gib diesem Haus-Extra einen Namen und einen Preis in Gold.",
         "data": {
           "name": "Name",
           "cost": "Preis (Gold)"
@@ -84,7 +84,7 @@
       },
       "celebrations": {
         "title": "Feiern",
-        "description": "Wähle die Lichter, die blinken, wenn eine Quest erledigt ist (länger bei einem Levelaufstieg). Wähle optional eine Szene, die beim Start eines Power-Sprints eingeschaltet wird. Töne spielen auf der Cuest-Seite (mit der Ton-Taste dort). Ist „Fanfare abspielen, wenn eine Quest erledigt ist“ aktiviert, spielt jeder Music-Assistant-Lautsprecher, der gerade läuft, zusätzlich eine kurze Fanfare über die Musik; dafür wird nichts geweckt.",
+        "description": "Wähle die Lichter, die blinken, wenn eine Quest erledigt ist (länger, wenn jemand eine neue Stufe erreicht). Wähle optional eine Szene, die beim Start eines Power-Sprints eingeschaltet wird. Töne spielen auf der Cuest-Seite (mit der Ton-Taste dort). Ist „Fanfare abspielen, wenn eine Quest erledigt ist“ aktiviert, spielt jeder Music-Assistant-Lautsprecher, der gerade läuft, zusätzlich eine kurze Fanfare über die Musik; dafür wird nichts geweckt.",
         "data": {
           "lights": "Lichter für Feiern",
           "scene": "Sprint-Szene (optional)",
@@ -112,7 +112,7 @@
         "name": "Barde"
       },
       "level": {
-        "name": "{player} Level"
+        "name": "{player} Stufe"
       },
       "xp": {
         "name": "{player} XP"
@@ -121,7 +121,7 @@
         "name": "{player} Gold"
       },
       "streak": {
-        "name": "{player} Wärmespur"
+        "name": "{player} Tagesserie"
       }
     },
     "todo": {
@@ -132,10 +132,10 @@
   },
   "exceptions": {
     "bard_no_media": {
-      "message": "Gib eine media_id zum Abspielen an oder einen transfer_from-Player, von dem die Warteschlange übernommen wird."
+      "message": "Gib eine media_id zum Abspielen an oder einen Lautsprecher in transfer_from, von dem die Warteschlange übernommen wird."
     },
     "bard_unknown_player": {
-      "message": "Den Player {player} gibt es nicht."
+      "message": "Den Lautsprecher {player} gibt es nicht."
     },
     "quest_not_found": {
       "message": "Es wurde keine passende Quest gefunden. Vielleicht ist sie schon erledigt."
@@ -178,7 +178,7 @@
         },
         "dedupe_key": {
           "name": "Quest-Schlüssel",
-          "description": "Erledigt die neueste Quest mit diesem Schlüssel. Mit * am Ende passt er auf einen Anfang, etwa waste:*."
+          "description": "Erledigt die neueste Quest mit diesem Schlüssel. Mit * am Ende wird nur der Anfang verglichen, etwa waste:*."
         }
       }
     },
@@ -200,7 +200,7 @@
         },
         "dedupe_key": {
           "name": "Quest-Schlüssel",
-          "description": "Startet die neueste Quest mit diesem Schlüssel. Mit * am Ende passt er auf einen Anfang, etwa waste:*."
+          "description": "Startet die neueste Quest mit diesem Schlüssel. Mit * am Ende wird nur der Anfang verglichen, etwa waste:*."
         }
       }
     },
@@ -210,7 +210,7 @@
       "fields": {
         "player": {
           "name": "Lautsprecher",
-          "description": "Der Music-Assistant-Player, auf dem abgespielt wird."
+          "description": "Der Music-Assistant-Lautsprecher, auf dem abgespielt wird."
         },
         "media_id": {
           "name": "Medium",

@@ -515,13 +515,14 @@ export class CuestBardCard extends ArcaneCard<BardConfig> {
       pose = 'wake';
       body = this.wakingText(h, sp, run!);
       below = html`<div class="bar blink" aria-hidden="true">${this.segments(4 * (step + 1))}</div>`;
-    } else if (run?.state === 'failed') {
-      pose = 'failed';
-      body = s ? this.idleText(h, sp) : this.missing(sp.player);
     } else if (s && media) {
+      // Music started another way wins over a failed run, which the sensor keeps until the next call.
       pose = s.state === 'playing' ? 'play' : 'wake';
       body = this.mediaText(h, sp, s, run);
       below = html`${this.song(s)}${this.controls(s)}`;
+    } else if (run?.state === 'failed') {
+      pose = 'failed';
+      body = s ? this.idleText(h, sp) : this.missing(sp.player);
     } else {
       pose = 'sleep';
       body = s ? this.idleText(h, sp) : this.missing(sp.player);

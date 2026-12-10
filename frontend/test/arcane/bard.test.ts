@@ -354,6 +354,21 @@ describe('waking stage', () => {
     expect(text(el)).not.toContain('Waking');
   });
 
+  it('a stale failed run does not hide music started another way', async () => {
+    const play = await mount(TAG, CFG, house(player(), sensor('failed', { error: 'timeout' })));
+    expect(stage(play).classList.contains('p-play')).toBe(true);
+    expect(text(play)).toContain('Mr. Brightside');
+    expect(segs(play)).toHaveLength(12);
+    expect(btn(play, 'Pause')).not.toBeNull();
+    expect(vols(play)).toHaveLength(10);
+    const paused = await mount(TAG, CFG, house(player({}, 'paused'), sensor('failed', { error: 'play_failed' })));
+    expect(stage(paused).classList.contains('p-wake')).toBe(true);
+    expect(btn(paused, 'Play')).not.toBeNull();
+    const off = await mount(TAG, CFG, house(asleep(), sensor('failed', { error: 'timeout' })));
+    expect(stage(off).classList.contains('p-failed')).toBe(true);
+    expect(btn(off, 'Next')).toBeNull();
+  });
+
   it('_run() gives the sensor data for the selected speaker only', async () => {
     const h = house(asleep(), sensor('waiting'));
     const el = await mount<Card>(TAG, CFG, h);

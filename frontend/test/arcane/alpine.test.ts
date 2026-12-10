@@ -113,8 +113,10 @@ describe('alpineScene', () => {
   it('puts every coordinate on the integer grid', () => {
     for (const layout of ['phone', 'wide'] as Layout[]) {
       for (const sun of [day, night, { elevation: 2, dayProgress: 0.93, nightProgress: 0 }]) {
-        const { svg } = scene({ layout, sun, weather: wx('snowy'), fall: 'mix', lit: 5 });
-        expect(svg).not.toMatch(/(?:x|y|width|height)="-?\d*\.\d/);
+        for (const state of ['snowy', 'fog', 'lightning']) {
+          const { svg } = scene({ layout, sun, weather: wx(state), fall: 'mix', lit: 5 });
+          expect(svg).not.toMatch(/(?:x|y|width|height)="-?\d*\.\d/);
+        }
       }
     }
   });
@@ -141,6 +143,40 @@ describe('alpineScene', () => {
     const rects = all(s.svg, 'rect');
     expect(rects.some(r => num(r, 'x') <= -130 && num(r, 'x') + num(r, 'width') >= 260)).toBe(true);
     expect(rects.some(r => num(r, 'y') <= -30)).toBe(true);
+  });
+
+  it('spreads phone stars over the whole phone sky', () => {
+    const stars = all(scene({ sun: night }).svg, 'rect.star');
+    const xs = stars.map(r => num(r, 'x'));
+    const ys = stars.map(r => num(r, 'y'));
+    expect(Math.min(...xs)).toBeLessThanOrEqual(-100);
+    expect(Math.max(...xs)).toBeGreaterThanOrEqual(230);
+    expect(Math.min(...ys)).toBeLessThanOrEqual(-20);
+    expect(Math.max(...ys)).toBeLessThanOrEqual(34);
+    const middle = stars.filter(r => num(r, 'x') >= 0 && num(r, 'x') < 130 && num(r, 'y') >= -6 && num(r, 'y') < 34);
+    expect(middle.length).toBeGreaterThanOrEqual(20);
+    expect(middle.length).toBeLessThanOrEqual(50);
+  });
+
+  it('spreads phone rain and snow over the margins at about the same middle density', () => {
+    for (const [fall, sel] of [['rain', 'rect.drop'], ['snow', 'rect.flake']] as [WeatherKind, string][]) {
+      const xs = all(scene({ fall }).svg, sel).map(r => num(r, 'x'));
+      expect(Math.min(...xs)).toBeLessThanOrEqual(-100);
+      expect(Math.max(...xs)).toBeGreaterThanOrEqual(230);
+      const middle = xs.filter(x => x >= 0 && x < 130).length;
+      expect(middle).toBeGreaterThanOrEqual(8);
+      expect(middle).toBeLessThanOrEqual(22);
+    }
+  });
+
+  it('draws a dark doorway on phone (the header adds the leaf) and a closed door on wide', () => {
+    const doorRect = (layout: Layout) =>
+      all(scene({ layout }).svg, 'rect').find(r => num(r, 'x') === 25 && num(r, 'y') === 52 && num(r, 'width') === 5 && num(r, 'height') === 7);
+    const phone = doorRect('phone');
+    const wide = doorRect('wide');
+    expect(phone).toBeDefined();
+    expect(wide).toBeDefined();
+    expect(phone!.getAttribute('fill')).not.toBe(wide!.getAttribute('fill'));
   });
 
   it('keeps the wide buildings in the left third with no phone anchors', () => {

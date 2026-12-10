@@ -53,7 +53,8 @@ interface Frame {
   sky: SkyBox;
   cloudY: [number, number];
   stars: { n: number; x: [number, number]; y: [number, number] };
-  fallX: [number, number];
+  /** Rain and snow spawn range, and a count multiplier that keeps the 0..130 density of today's header. */
+  fall: { x: [number, number]; scale: number };
   seed: number;
 }
 
@@ -61,12 +62,12 @@ const FRAME: Record<Layout, Frame> = {
   phone: {
     x0: -130, x1: 260, y0: -30, y1: 70, dy: 0,
     sky: { x0: 10, x1: 120, horizon: 58, top: 6 },
-    cloudY: [4, 24], stars: { n: 40, x: [-20, 150], y: [-6, 34] }, fallX: [-10, 150], seed: 4242,
+    cloudY: [4, 24], stars: { n: 147, x: [-130, 260], y: [-30, 34] }, fall: { x: [-130, 260], scale: 390 / 160 }, seed: 4242,
   },
   wide: {
     x0: 0, x1: 430, y0: 0, y1: 57, dy: -13,
     sky: { x0: 10, x1: 420, horizon: 45, top: 6 },
-    cloudY: [2, 16], stars: { n: 90, x: [0, 430], y: [0, 26] }, fallX: [0, 450], seed: 9001,
+    cloudY: [2, 16], stars: { n: 90, x: [0, 430], y: [0, 26] }, fall: { x: [0, 450], scale: 1 }, seed: 9001,
   },
 };
 
@@ -342,9 +343,10 @@ export function alpineScene(i: SceneInput): Scene {
   {
     const r = rng(f.seed + 3);
     const drop = m('#8fa3c0', '#d2e0f2');
-    const parts = (n: number, cls: 'drop' | 'flake', dur: number) => {
+    const parts = (count: number, cls: 'drop' | 'flake', dur: number) => {
+      const n = Math.round(count * f.fall.scale);
       for (let k = 0; k < n; k++) {
-        const x = f.fallX[0] + r() * (f.fallX[1] - f.fallX[0]);
+        const x = f.fall.x[0] + r() * (f.fall.x[1] - f.fall.x[0]);
         const y = -4 - r() * 5;
         const d = dur * (0.85 + ((k * 7) % 5) * 0.08);
         const style = `style="animation-duration:${d.toFixed(2)}s;animation-delay:-${(r() * d).toFixed(2)}s"`;

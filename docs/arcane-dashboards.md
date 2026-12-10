@@ -1,8 +1,8 @@
 # Arcane Hearth dashboard cards
 
-Eleven Home Assistant dashboard cards in the Arcane Hearth look: a pixel-art
+Twelve Home Assistant dashboard cards in the Arcane Hearth look: a pixel-art
 house header, liquid orbs, a warmth trail, rune gauges, a quest board, a bard,
-spell tiles and more. They ship inside the Cuest integration. The four dashboards in
+spell tiles, a washing machine and more. They ship inside the Cuest integration. The four dashboards in
 [section 4](#4-dashboards) are ready to paste.
 
 ## 1. Enable
@@ -404,7 +404,8 @@ name: All lights
 icon: bulb
 ```
 
-A washer that spins while washing and glows until the laundry is taken out:
+A washer that spins while washing and glows until the laundry is taken out
+(for a bigger picture of the machine, see `cuest-laundry-card`):
 
 ```yaml
 type: custom:cuest-spell-tile
@@ -431,6 +432,51 @@ The weakest batteries as five-segment bars. Segments filled are
 ```yaml
 type: custom:cuest-stamina-card
 limit: 8
+```
+
+### cuest-laundry-card
+
+A pixel washing machine that acts out its phase: weighing, washing, spinning,
+drying, cooling down, paused, done (door open), error or off. Next to it are the
+name, the phase in Home Assistant's own words (so it follows your language), a
+line with the finish time and a 12-segment progress bar. Active phases light
+the gold border; done turns the card green, error gives it a coral border. Tap
+or press Enter to open the more-info dialog of `entity`. The line and the bar
+update every minute; times use Home Assistant's time zone. Motion stops when
+the device asks for reduced motion; the picture stays.
+
+| Option | Default | Notes |
+|---|---|---|
+| `entity` | required | The machine's status (for LG ThinQ, the "current status" sensor). |
+| `name` | friendly name | Shown above the phase. |
+| `finish` | none | A timestamp sensor with the end of the programme. Shows "done at 11:31 · 38 min left" (or "paused · 1 h 10 min left") while it is in the future. |
+| `total` | none | A sensor with the programme length in minutes. With `finish` it fills the bar: `round(12 × (1 − minutes left / total))` segments, in active phases and paused. |
+| `phases` | LG ThinQ states | A map of state to phase for other machines or extra states. Phases: `weigh`, `wash`, `spin`, `dry`, `cool`, `pause`, `done`, `error`, `off`. |
+
+Without `phases`: `detecting` weighs; `running`, `rinsing`, `initial`,
+`steam_softening` and `refreshing` wash; `spinning` spins; `drying` dries;
+`cool_down` cools; `pause`, `rinse_hold` and `reserved` pause; `end` is done;
+`error` is an error; anything else (`power_off`, `sleep`, unknown,
+unavailable) is off. Weighing without a finish time reads "working out the
+time", done reads "finished 11:31" (when the machine reached `end`), error
+reads "needs a look", off has no line.
+
+```yaml
+type: custom:cuest-laundry-card
+entity: sensor.keller_waschmaschine_aktueller_status
+name: Waschmaschine
+finish: sensor.keller_waschmaschine_verbleibende_zeit
+total: sensor.keller_waschmaschine_gesamtdauer
+```
+
+Another machine with its own state names:
+
+```yaml
+type: custom:cuest-laundry-card
+entity: sensor.dryer_job_state  # replace entity id
+phases:
+  tumbling: dry
+  finished: done
 ```
 
 ## 4. Dashboards
@@ -771,6 +817,7 @@ drop options the new card does not know:
 | Quests, quest teaser | `markdown` with `ha-alert` lines | `custom:cuest-quest-board` |
 | Resting allies | `markdown` with bars | `custom:cuest-allies-card` |
 | Low batteries | `entities` or markdown | `custom:cuest-stamina-card` |
+| Washing machine | `tile` on its status sensor | `custom:cuest-laundry-card` |
 | Hero | tiles of the Cuest entities | `custom:cuest-hero-card` |
 | Rooms | `area` cards | `custom:cuest-rooms-card` |
 | Bard | `media-control` | `custom:cuest-bard-card` |

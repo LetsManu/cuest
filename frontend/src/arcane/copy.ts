@@ -120,6 +120,14 @@ export const ARCANE_COPY = {
   trailHours: '{n} h',
   trailAria: '{name} over the last {hours} hours, between {min} and {max} {unit}',
   trailAriaEmpty: '{name}: no history in the last {hours} h',
+  laundryDoneAt: 'done at {time} · {left} left',
+  laundryWorking: 'working out the time',
+  laundryFinished: 'finished {time}',
+  laundryPaused: 'paused · {left} left',
+  laundryError: 'needs a look',
+  laundryMin: '{n} min',
+  laundryHours: '{h} h',
+  laundryHoursMin: '{h} h {m} min',
   missing: 'Entity not found: {id}',
 } as const;
 

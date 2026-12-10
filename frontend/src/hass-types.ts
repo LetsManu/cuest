@@ -33,6 +33,8 @@ export interface HomeAssistant {
   /** `time_zone`: the user's choice of clock, "local" (browser) or "server" (Home Assistant's own). */
   locale?: { language: string; time_zone?: string };
   config?: { time_zone?: string };
+  /** Home Assistant's translated text for an entity's state (frontend 2024.4 and later). */
+  formatEntityState?(stateObj: HassState, state?: string): string;
   callWS<T = unknown>(msg: Record<string, unknown>): Promise<T>;
   callService(domain: string, service: string, data?: Record<string, unknown>): Promise<unknown>;
   callApi?<T = unknown>(method: string, path: string, parameters?: Record<string, unknown>): Promise<T>;

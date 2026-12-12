@@ -179,7 +179,9 @@ export class CuestLaundryCard extends ArcaneCard<LaundryConfig> {
     const c = this.config;
     const s = h.states[c.entity];
     const other = (id?: string) => (id ? [h.states[id]?.state ?? null, h.states[id]?.last_changed ?? null, h.states[id]?.attributes.unit_of_measurement ?? null] : null);
-    return JSON.stringify([s?.state ?? null, s?.last_changed ?? null, s?.attributes.friendly_name ?? null, other(c.finish), other(c.total), c.waiting ? h.states[c.waiting]?.state ?? null : null, localeOf(h), Math.floor(Date.now() / MINUTE)]);
+    // The formatted state is part of it: HA loads its state translations after the first render.
+    const label = s ? h.formatEntityState?.(s) ?? null : null;
+    return JSON.stringify([s?.state ?? null, label, s?.last_changed ?? null, s?.attributes.friendly_name ?? null, other(c.finish), other(c.total), c.waiting ? h.states[c.waiting]?.state ?? null : null, localeOf(h), Math.floor(Date.now() / MINUTE)]);
   }
 
   connectedCallback(): void {

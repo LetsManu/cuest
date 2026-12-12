@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+from homeassistant.exceptions import HomeAssistantError
+
 from pytest_homeassistant_custom_component.common import async_mock_service
 
 from blueprint_harness import (
@@ -444,3 +446,19 @@ async def test_intercom_old_phone_does_not_stop_the_ring(blueprints, freezer, ca
     await _press(hass)
     assert len(phone) == 1 and len(announce) == 1 and len(logbook) == 1
     assert automation_warnings(caplog) == []
+
+
+@pytest.mark.parametrize("opener", [LOCK, BUTTON])
+async def test_intercom_failed_open_sends_no_opened_message(blueprints, freezer, opener) -> None:
+    hass = blueprints
+    phone, announce, logbook, _ = await _intercom(hass, freezer, opener=opener)
+
+    async def fail(call):
+        raise HomeAssistantError("opener unreachable")
+
+    domain, service = ("lock", "open") if opener == LOCK else ("button", "press")
+    hass.services.async_register(domain, service, fail)
+    await _press(hass)
+    await at(hass, freezer, "2026-12-12 15:01:00")
+    await tap_action(hass, phone[0], "Open")
+    assert len(phone) == 1  # only the ring message, no "Door opened."

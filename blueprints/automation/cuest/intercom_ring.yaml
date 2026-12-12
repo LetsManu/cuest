@@ -261,7 +261,6 @@ actions:
                         value_template: "{{ door_opener.startswith('lock.') }}"
                     sequence:
                       - action: lock.open
-                        continue_on_error: true
                         data:
                           entity_id: "{{ door_opener }}"
                   - conditions:
@@ -269,7 +268,6 @@ actions:
                         value_template: "{{ door_opener.startswith('button.') }}"
                     sequence:
                       - action: button.press
-                        continue_on_error: true
                         data:
                           entity_id: "{{ door_opener }}"
           - repeat:

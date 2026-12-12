@@ -33,6 +33,8 @@ ARCANE_URL = "/cuest/cuest-arcane.js"
 ARCANE_PATH = Path(__file__).parent / "frontend" / "cuest-arcane.js"
 
 FANFARE_PATH = Path(__file__).parent / "frontend" / "fanfare.wav"
+DOORBELL_URL = "/cuest/doorbell.wav"
+DOORBELL_PATH = Path(__file__).parent / "frontend" / "doorbell.wav"
 PLAYLIST_REFRESH = timedelta(minutes=30)
 
 PANEL_URL = "/cuest/cuest-panel.js"
@@ -55,6 +57,7 @@ async def _async_register_card(hass: HomeAssistant) -> None:
             StaticPathConfig(CARD_URL, str(CARD_PATH), cache_headers=False),
             StaticPathConfig(ARCANE_URL, str(ARCANE_PATH), cache_headers=False),
             StaticPathConfig(FANFARE_URL, str(FANFARE_PATH), cache_headers=False),
+            StaticPathConfig(DOORBELL_URL, str(DOORBELL_PATH), cache_headers=False),
         ]
     )
     card, arcane = await hass.async_add_executor_job(

@@ -222,6 +222,17 @@ describe('laundry card', () => {
     expect(root(el).querySelector('.name')!.textContent!.trim()).toBe('Keller');
   });
 
+  it('re-renders the phase name when HA finishes loading its state translations', async () => {
+    // Before HA's entity translations arrive, formatEntityState gives back the raw state.
+    const early = Object.assign(house('power_off'), { formatEntityState: (s: HassState) => s.state });
+    const el = await mount(TAG, CFG, early);
+    expect(root(el).querySelector('.phase')!.textContent!.trim()).toBe('power_off');
+    // Same state, same minute: only the translation changed.
+    (el as unknown as { hass: unknown }).hass = Object.assign(house('power_off'), { formatEntityState: () => 'Aus' });
+    await done(el);
+    expect(root(el).querySelector('.phase')!.textContent!.trim()).toBe('Aus');
+  });
+
   it('phases maps extra states; an unknown phase key is a config error', async () => {
     const el = await mount(TAG, { entity: PH, phases: { washing: 'wash' } }, house('washing'));
     expect(sprite(el).classList.contains('p-wash')).toBe(true);

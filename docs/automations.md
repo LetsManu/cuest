@@ -1069,6 +1069,69 @@ opened_message: Tür geöffnet.
 too_late_message: Das Klingeln ist schon eine Weile her, die Tür bleibt zu.
 ```
 
+## Front door lock (Nuki)
+
+[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FLetsManu%2Fcuest%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcuest%2Ffront_door_lock.yaml)
+
+Import URL:
+`https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/front_door_lock.yaml`
+
+Keeps an eye on the front door lock, for example a Nuki. Your **Phones** hear
+from it when:
+
+- it is the **Night check** time (23:00) and the door is not locked: "The front
+  door is not locked yet." with a **Lock** button;
+- everyone in **People** has been away for **Away for** (10 minutes) and the
+  door is not locked: "Everyone is out and the front door is not locked." with
+  a **Lock** button;
+- the lock reports that it is stuck: "The front door lock is stuck. Please have
+  a look." (no button).
+
+**Only a real "not locked".** The night and away messages come only when the
+lock says `unlocked`, `open`, `opening` or `unlocking`. A lock that is locked,
+locking, unavailable or unknown makes no message. Everyone away means: People
+is not empty and none of them is home. If they are all away already when the
+automation starts, the next time someone leaves and everyone is away again
+starts the wait.
+
+**The door contact.** Pick a **Door contact** (a binary sensor that is on while
+the door is open) and the night and away messages say "The front door is still
+open." without a button, because locking an open door does not help.
+
+**The Lock button.** Tapping Lock calls `lock.lock` on your lock and you get
+"Front door locked." The tap works at any time of day, also hours after the
+message. If the door contact says the door is open when you tap, nothing is
+locked and you get "The front door is still open." If the lock does not
+answer, you get no "locked" message. The blueprint never locks the door by
+itself, only when you tap Lock.
+
+**Never depends on Cuest.** It has no Cuest input and never adds a quest.
+
+| Input | What it does | Default |
+|---|---|---|
+| Front door lock | The lock to watch. | required |
+| Door contact (optional) | Binary sensor that is on while the door is open. | empty |
+| People (optional) | Persons for the "everyone is away" message. | none |
+| Away for | How long everyone must be away. | 10 minutes |
+| Night check | Time of the daily check. | 23:00 |
+| Phones (optional) | Phones that get the messages. | none |
+| Wording | Title, the night, away, open and stuck messages, the Lock button and the locked message. | English texts |
+
+Example inputs in German (Wording section):
+
+```yaml
+lock: lock.nuki_haustuer
+door_contact: binary_sensor.haustuer_kontakt
+persons: [person.ada, person.ben]
+title: Haustür
+night_message: Die Haustür ist noch nicht abgesperrt.
+away_message: Alle sind weg und die Haustür ist nicht abgesperrt.
+open_message: Die Haustür steht noch offen.
+jammed_message: Das Schloss der Haustür klemmt. Bitte nachsehen.
+lock_button: Absperren
+locked_message: Haustür abgesperrt.
+```
+
 ## Device care: daily digest
 
 [![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FLetsManu%2Fcuest%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcuest%2Fdevice_care_digest.yaml)

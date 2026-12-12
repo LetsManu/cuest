@@ -375,6 +375,24 @@ EXAMPLES: dict[str, dict[str, dict]] = {
             "too_late_message": "Das Klingeln ist schon eine Weile her, die Tür bleibt zu.",
         },
     },
+    "front_door_lock.yaml": {
+        "minimal": {"lock": "lock.haustuer"},
+        "full": {
+            "lock": "lock.haustuer",
+            "door_contact": "binary_sensor.haustuer_kontakt",
+            "persons": ["person.ada", "person.ben"],
+            "away_delay": {"hours": 0, "minutes": 10, "seconds": 0},
+            "night_time": "23:00:00",
+            "notify_devices": ["0123456789abcdef0123456789abcdef"],
+            "title": "Haustür",
+            "night_message": "Die Haustür ist noch nicht abgesperrt.",
+            "away_message": "Alle sind weg und die Haustür ist nicht abgesperrt.",
+            "open_message": "Die Haustür steht noch offen.",
+            "jammed_message": "Das Schloss der Haustür klemmt. Bitte nachsehen.",
+            "lock_button": "Absperren",
+            "locked_message": "Haustür abgesperrt.",
+        },
+    },
     "nfc_complete_quest.yaml": {
         "minimal": {"tag": "dishwasher-tag"},
         "full": {

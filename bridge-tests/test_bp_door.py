@@ -462,3 +462,236 @@ async def test_intercom_failed_open_sends_no_opened_message(blueprints, freezer,
     await at(hass, freezer, "2026-12-12 15:01:00")
     await tap_action(hass, phone[0], "Open")
     assert len(phone) == 1  # only the ring message, no "Door opened."
+
+
+# --- front door lock --------------------------------------------------------
+
+FRONT = "front_door_lock.yaml"
+NUKI = "lock.haustuer"
+CONTACT = "binary_sensor.haustuer_kontakt"
+NIGHT_TEXT = ("Front door", "The front door is not locked yet.")
+AWAY_TEXT = ("Front door", "Everyone is out and the front door is not locked.")
+OPEN_TEXT = ("Front door", "The front door is still open.")
+JAMMED_TEXT = ("Front door", "The front door lock is stuck. Please have a look.")
+
+
+async def _front(hass, freezer, *, lock_state="unlocked", contact=None, persons=(),
+                 person_state="home", start="2026-12-12 22:59:00", **inputs):
+    """A front door guard with a phone; returns (phone, lock.lock calls)."""
+    await at(hass, freezer, start)
+    device, phone = mock_phone(hass)
+    locked = async_mock_service(hass, "lock", "lock")
+    hass.states.async_set(NUKI, lock_state)
+    config = {"lock": NUKI, "notify_devices": [device]}
+    if contact:
+        hass.states.async_set(contact, "off")
+        config["door_contact"] = contact
+    if persons:
+        for person in persons:
+            hass.states.async_set(person, person_state)
+        config["persons"] = list(persons)
+    config.update(inputs)
+    await add_automation(hass, FRONT, config)
+    return phone, locked
+
+
+async def _leave(hass, *persons: str) -> None:
+    for person in persons:
+        hass.states.async_set(person, "not_home")
+    await settle(hass)
+
+
+async def test_lock_night_unlocked(blueprints, freezer, caplog) -> None:
+    hass = blueprints
+    phone, locked = await _front(hass, freezer)
+    await at(hass, freezer, "2026-12-12 23:00:00")
+    assert _texts(phone) == [NIGHT_TEXT]
+    data = phone[0].data["data"]
+    assert data["tag"] == "cuest-front-door"
+    assert [b["title"] for b in data["actions"]] == ["Lock"]
+    assert data["actions"][0]["action"] == "CUEST_LOCK_lock_haustuer"
+    assert locked == []
+    await tap_action(hass, phone[0], "Lock")
+    assert [c.data["entity_id"] for c in locked] == [NUKI]
+    assert _texts(phone)[1:] == [("Front door", "Front door locked.")]
+    assert "actions" not in phone[1].data["data"]
+    assert phone[1].data["data"]["tag"] == "cuest-front-door"
+    assert automation_warnings(caplog) == []
+
+
+@pytest.mark.parametrize("state", ["open", "opening", "unlocking"])
+async def test_lock_night_other_not_locked_states_speak(blueprints, freezer, state) -> None:
+    hass = blueprints
+    phone, _ = await _front(hass, freezer, lock_state=state)
+    await at(hass, freezer, "2026-12-12 23:00:00")
+    assert _texts(phone) == [NIGHT_TEXT]
+
+
+@pytest.mark.parametrize("state", ["locked", "locking", "unavailable", "unknown"])
+async def test_lock_night_says_nothing_unless_really_unlocked(blueprints, freezer, state) -> None:
+    hass = blueprints
+    phone, locked = await _front(hass, freezer, lock_state=state)
+    await at(hass, freezer, "2026-12-12 23:00:00")
+    assert phone == [] and locked == []
+
+
+@pytest.mark.parametrize("state", ["locked", "locking", "unavailable", "unknown"])
+async def test_lock_away_says_nothing_unless_really_unlocked(blueprints, freezer, state) -> None:
+    hass = blueprints
+    phone, _ = await _front(hass, freezer, lock_state=state, start="2026-12-12 10:00:00",
+                            persons=[ADA, BEN])
+    await _leave(hass, ADA, BEN)
+    await at(hass, freezer, "2026-12-12 10:10:00")
+    assert phone == []
+
+
+async def test_lock_everyone_away(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, _ = await _front(hass, freezer, start="2026-12-12 10:00:00", persons=[ADA, BEN])
+    await _leave(hass, ADA, BEN)
+    await at(hass, freezer, "2026-12-12 10:09:00")
+    assert phone == []
+    await at(hass, freezer, "2026-12-12 10:10:00")
+    assert _texts(phone) == [AWAY_TEXT]
+    assert [b["title"] for b in phone[0].data["data"]["actions"]] == ["Lock"]
+
+
+async def test_lock_someone_home_says_nothing(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, _ = await _front(hass, freezer, start="2026-12-12 10:00:00", persons=[ADA, BEN])
+    hass.states.async_set(BEN, "not_home")
+    await at(hass, freezer, "2026-12-12 10:30:00")
+    assert phone == []
+
+
+async def test_lock_away_delay_restarts_when_someone_returns(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, _ = await _front(hass, freezer, start="2026-12-12 10:00:00", persons=[ADA, BEN])
+    await _leave(hass, ADA, BEN)
+    await at(hass, freezer, "2026-12-12 10:08:00")
+    hass.states.async_set(ADA, "home")
+    await at(hass, freezer, "2026-12-12 10:09:00")
+    await _leave(hass, ADA)
+    await at(hass, freezer, "2026-12-12 10:17:00")
+    assert phone == []
+    await at(hass, freezer, "2026-12-12 10:19:00")
+    assert _texts(phone) == [AWAY_TEXT]
+
+
+async def test_lock_without_persons_never_counts_as_away(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, _ = await _front(hass, freezer, start="2026-12-12 10:00:00")
+    await at(hass, freezer, "2026-12-12 11:00:00")
+    assert phone == []
+
+
+async def test_lock_door_open_no_button(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, _ = await _front(hass, freezer, contact=CONTACT)
+    hass.states.async_set(CONTACT, "on")
+    await at(hass, freezer, "2026-12-12 23:00:00")
+    assert _texts(phone) == [OPEN_TEXT]
+    assert "actions" not in phone[0].data["data"]
+
+
+async def test_lock_door_closed_contact_gives_button(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, _ = await _front(hass, freezer, contact=CONTACT)
+    await at(hass, freezer, "2026-12-12 23:00:00")
+    assert _texts(phone) == [NIGHT_TEXT]
+    assert [b["title"] for b in phone[0].data["data"]["actions"]] == ["Lock"]
+
+
+async def test_lock_tap_with_door_open_does_not_lock(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, locked = await _front(hass, freezer, contact=CONTACT)
+    await at(hass, freezer, "2026-12-12 23:00:00")
+    assert _texts(phone) == [NIGHT_TEXT]
+    hass.states.async_set(CONTACT, "on")
+    await tap_action(hass, phone[0], "Lock")
+    assert locked == []
+    assert _texts(phone)[1:] == [OPEN_TEXT]
+
+
+async def test_lock_tap_is_honoured_at_any_time(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, locked = await _front(hass, freezer)
+    await at(hass, freezer, "2026-12-12 23:00:00")
+    await at(hass, freezer, "2026-12-13 14:00:00")
+    await tap_action(hass, phone[0], "Lock")
+    assert len(locked) == 1
+    assert _texts(phone)[1:] == [("Front door", "Front door locked.")]
+
+
+async def test_lock_tap_when_already_locked_still_confirms(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, locked = await _front(hass, freezer)
+    await at(hass, freezer, "2026-12-12 23:00:00")
+    hass.states.async_set(NUKI, "locked")
+    await tap_action(hass, phone[0], "Lock")
+    assert _texts(phone)[1:] == [("Front door", "Front door locked.")]
+
+
+async def test_lock_failed_lock_sends_no_locked_message(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, _ = await _front(hass, freezer)
+
+    async def fail(call):
+        raise HomeAssistantError("lock unreachable")
+
+    hass.services.async_register("lock", "lock", fail)
+    await at(hass, freezer, "2026-12-12 23:00:00")
+    await tap_action(hass, phone[0], "Lock")
+    assert len(phone) == 1  # only the reminder, no "Front door locked."
+
+
+async def test_lock_jammed_alert(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, locked = await _front(hass, freezer, lock_state="locked", start="2026-12-12 15:00:00")
+    hass.states.async_set(NUKI, "jammed")
+    await settle(hass)
+    assert _texts(phone) == [JAMMED_TEXT]
+    assert "actions" not in phone[0].data["data"]
+    assert locked == []
+
+
+async def test_lock_other_state_changes_say_nothing(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, _ = await _front(hass, freezer, lock_state="locked", start="2026-12-12 15:00:00")
+    hass.states.async_set(NUKI, "unlocked")
+    await settle(hass)
+    hass.states.async_set(NUKI, "unavailable")
+    await settle(hass)
+    assert phone == []
+
+
+async def test_lock_custom_wording(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, _ = await _front(hass, freezer, title="Haustür", night_message="Nicht abgesperrt.",
+                            lock_button="Absperren", locked_message="Abgesperrt.")
+    await at(hass, freezer, "2026-12-12 23:00:00")
+    assert _texts(phone) == [("Haustür", "Nicht abgesperrt.")]
+    await tap_action(hass, phone[0], "Absperren")
+    assert _texts(phone)[1:] == [("Haustür", "Abgesperrt.")]
+
+
+async def test_lock_night_time_is_configurable(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, _ = await _front(hass, freezer, start="2026-12-12 21:00:00", night_time="21:30:00")
+    await at(hass, freezer, "2026-12-12 21:30:00")
+    assert len(phone) == 1
+
+
+async def test_lock_old_phone_does_not_stop_the_message(blueprints, freezer, caplog) -> None:
+    hass = blueprints
+    await at(hass, freezer, "2026-12-12 22:59:00")
+    device, phone = mock_phone(hass)
+    async_mock_service(hass, "lock", "lock")
+    hass.states.async_set(NUKI, "unlocked")
+    await add_automation(hass, FRONT, {
+        "lock": NUKI,
+        "notify_devices": [mock_old_phone(hass), REMOVED_PHONE, device],
+    })
+    await at(hass, freezer, "2026-12-12 23:00:00")
+    assert _texts(phone) == [NIGHT_TEXT]
+    assert automation_warnings(caplog) == []

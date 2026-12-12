@@ -490,6 +490,7 @@ TABLE_ORDER = [
     "leaving_home.yaml",
     "evening_wind_down.yaml",
     "smoke_alarm.yaml",
+    "doorbell_vibration.yaml",
     "device_care_digest.yaml",
     "daily_quest_nudge.yaml",
     "weekly_recap.yaml",
@@ -499,7 +500,7 @@ TABLE_ORDER = [
 
 
 def test_all_blueprints_are_there() -> None:
-    assert len(blueprint_files()) == 16
+    assert len(blueprint_files()) == 17
     assert sorted(TABLE_ORDER) == blueprint_files()
 
 

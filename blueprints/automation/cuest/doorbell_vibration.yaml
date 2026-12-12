@@ -1,0 +1,244 @@
+blueprint:
+  name: Cuest - doorbell (vibration sensor)
+  description: >
+    Turns an old wired door gong into a smart doorbell: stick a vibration
+    sensor on the gong, and when it rings your phones get a message, the
+    speakers you pick play a chime and the logbook notes it. A door that
+    was just opened or closed (a slam shakes the gong too) does not count.
+    Speakers stay quiet in quiet hours and while everyone is away; phones
+    are still told. It never opens or locks anything and never adds a quest.
+  domain: automation
+  source_url: https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/doorbell_vibration.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    bell_sensor:
+      name: Vibration sensor
+      description: The binary sensor on the gong. The bell rings when it turns on.
+      selector:
+        entity:
+          filter:
+            domain: binary_sensor
+    door_contacts:
+      name: Door contacts (optional)
+      description: >
+        Contact sensors of the doors that can slam. A change of any of them
+        shortly before or after the vibration means a slammed door, not the
+        bell.
+      default: []
+      selector:
+        entity:
+          filter:
+            domain: binary_sensor
+          multiple: true
+    ignore_seconds:
+      name: Door slam window (seconds)
+      description: How long before and after the vibration a door change cancels the ring.
+      default: 10
+      selector:
+        number:
+          min: 0
+          max: 60
+          step: 1
+          unit_of_measurement: s
+    cooldown:
+      name: Cooldown (seconds)
+      description: After a ring, further vibrations are ignored for this long.
+      default: 30
+      selector:
+        number:
+          min: 0
+          max: 300
+          step: 1
+          unit_of_measurement: s
+    persons:
+      name: People (optional)
+      description: >
+        When all of them are away, the speakers stay silent and your phones
+        get the "away" message. Leave empty to always chime.
+      default: []
+      selector:
+        entity:
+          filter:
+            domain: person
+          multiple: true
+    notify_devices:
+      name: Phones (optional)
+      description: Phones with the Home Assistant Companion app that hear the bell.
+      default: []
+      selector:
+        device:
+          integration: mobile_app
+          multiple: true
+    speakers:
+      name: Speakers (optional)
+      description: >
+        Speakers (Music Assistant players) that play the chime. Only those
+        that are on are used.
+      default: []
+      selector:
+        entity:
+          filter:
+            domain: media_player
+          multiple: true
+    chime_url:
+      name: Chime URL (optional)
+      description: >
+        Full address of the chime sound, for example
+        http://homeassistant.local:8123/cuest/doorbell.wav. Empty = no chime.
+      default: ""
+      selector:
+        text:
+    chime_volume:
+      name: Chime volume
+      description: Volume of the chime in percent.
+      default: 60
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+    quiet_start:
+      name: Quiet hours start
+      description: In quiet hours the speakers stay silent; phones are still told.
+      default: "22:00:00"
+      selector:
+        time:
+    quiet_end:
+      name: Quiet hours end
+      description: End of quiet hours.
+      default: "07:00:00"
+      selector:
+        time:
+    wording:
+      name: Wording
+      description: Texts of the message.
+      collapsed: true
+      input:
+        title:
+          name: Title
+          description: Title of the message.
+          default: Doorbell
+          selector:
+            text:
+        message:
+          name: Message
+          description: Text of the message.
+          default: Someone is at the door.
+          selector:
+            text:
+        away_message:
+          name: Message while away
+          description: Text of the message when everyone is away.
+          default: Someone rang the doorbell while nobody was home.
+          selector:
+            text:
+mode: single
+max_exceeded: silent
+triggers:
+  - trigger: state
+    entity_id: !input bell_sensor
+    to: "on"
+    not_from:
+      - unavailable
+      - unknown
+variables:
+  door_contacts: !input door_contacts
+  ignore_seconds: !input ignore_seconds
+  cooldown: !input cooldown
+  persons: !input persons
+  speakers: !input speakers
+  chime_url: !input chime_url
+  chime_volume: !input chime_volume
+  quiet_start: !input quiet_start
+  quiet_end: !input quiet_end
+  notify_devices: !input notify_devices
+  # Phones whose Companion app is set up and loaded. An old or removed phone
+  # has no notify service, and calling it would stop the run.
+  phones: >-
+    {% set ns = namespace(ok=[]) %}
+    {% for d in notify_devices %}
+      {% set e = device_attr(d, 'config_entry_id') or device_attr(d, 'primary_config_entry') %}
+      {% if e and d not in ns.ok and config_entry_attr(e, 'domain') == 'mobile_app'
+         and config_entry_attr(e, 'state').value == 'loaded' %}
+        {% set ns.ok = ns.ok + [d] %}
+      {% endif %}
+    {% endfor %}
+    {{ ns.ok }}
+  title: !input title
+  message: !input message
+  away_message: !input away_message
+actions:
+  # A door that changed just before the vibration: a slam, not the bell.
+  - if:
+      - condition: template
+        value_template: >-
+          {% set cutoff = trigger.to_state.last_changed - timedelta(seconds=ignore_seconds | float(0)) %}
+          {% set ns = namespace(hit=false) %}
+          {% for d in door_contacts if states[d] is not none and states[d].last_changed > cutoff %}
+            {% set ns.hit = true %}
+          {% endfor %}
+          {{ ns.hit }}
+    then:
+      - stop: A door changed just before the vibration.
+  # A door that changes just after it: also a slam.
+  - if:
+      - condition: template
+        value_template: "{{ ignore_seconds | float(0) > 0 }}"
+    then:
+      - wait_for_trigger:
+          - trigger: state
+            entity_id: !input door_contacts
+            # `to: null` is any change of the state, not of its attributes.
+            to: ~
+        timeout:
+          seconds: "{{ ignore_seconds | float(0) }}"
+        continue_on_timeout: true
+      - if:
+          - condition: template
+            value_template: "{{ wait.trigger is not none }}"
+        then:
+          - stop: A door changed just after the vibration.
+  - variables:
+      everyone_away: >-
+        {{ persons | count > 0 and persons | reject('is_state', 'home') | list | count == persons | count }}
+      quiet: >-
+        {% set n = now().strftime('%H:%M:%S') %}
+        {{ (quiet_start < quiet_end and quiet_start <= n < quiet_end)
+           or (quiet_start > quiet_end and (n >= quiet_start or n < quiet_end)) }}
+      text: "{{ away_message if everyone_away else message }}"
+      speakers_on: >-
+        {{ speakers | reject('is_state', ['off', 'standby', 'unavailable', 'unknown']) | list }}
+  - repeat:
+      for_each: "{{ phones }}"
+      sequence:
+        - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+          continue_on_error: true
+          data:
+            title: "{{ title }}"
+            message: "{{ text }}"
+            data:
+              tag: cuest-doorbell
+  - if:
+      - condition: template
+        value_template: >-
+          {{ not quiet and not everyone_away and (chime_url | string | trim) != ''
+             and speakers_on | count > 0 }}
+    then:
+      - action: music_assistant.play_announcement
+        continue_on_error: true
+        target:
+          entity_id: "{{ speakers_on }}"
+        data:
+          url: "{{ chime_url | string | trim }}"
+          use_pre_announce: false
+          announce_volume: "{{ chime_volume | int(60) }}"
+  - action: logbook.log
+    continue_on_error: true
+    data:
+      name: "{{ title }}"
+      message: "{{ text }}"
+  # Cooldown: mode single drops the vibrations of the bell's own echo.
+  - delay:
+      seconds: "{{ cooldown | float(0) }}"

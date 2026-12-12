@@ -337,6 +337,25 @@ EXAMPLES: dict[str, dict[str, dict]] = {
             "and_word": "und",
         },
     },
+    "doorbell_vibration.yaml": {
+        "minimal": {"bell_sensor": "binary_sensor.gong_vibration"},
+        "full": {
+            "bell_sensor": "binary_sensor.gong_vibration",
+            "door_contacts": ["binary_sensor.eingang"],
+            "ignore_seconds": 10,
+            "cooldown": 30,
+            "persons": ["person.ada", "person.ben"],
+            "notify_devices": ["0123456789abcdef0123456789abcdef"],
+            "speakers": ["media_player.kueche", "media_player.bad"],
+            "chime_url": "http://homeassistant.local:8123/cuest/doorbell.wav",
+            "chime_volume": 60,
+            "quiet_start": "22:00:00",
+            "quiet_end": "07:00:00",
+            "title": "Türklingel",
+            "message": "Jemand ist an der Tür.",
+            "away_message": "Jemand hat geklingelt, während niemand zu Hause war.",
+        },
+    },
     "nfc_complete_quest.yaml": {
         "minimal": {"tag": "dishwasher-tag"},
         "full": {

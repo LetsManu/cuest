@@ -926,6 +926,83 @@ clear_message: "{sensors}: kein Rauch mehr. Entwarnung."
 and_word: und
 ```
 
+## Doorbell (vibration sensor)
+
+[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FLetsManu%2Fcuest%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcuest%2Fdoorbell_vibration.yaml)
+
+Import URL:
+`https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/doorbell_vibration.yaml`
+
+Turns an old wired door gong into a smart doorbell. Stick a vibration sensor
+(for example an Aqara one) on the gong. When it rings:
+
+- your **Phones** get "Someone is at the door.";
+- the **Speakers** you pick that are on (playing or idle) play the chime;
+- the logbook gets a "Doorbell" entry.
+
+Speakers that are off, in standby or unavailable are skipped, and one speaker
+that does not answer never stops the others or the phone message. With no
+**Chime URL** or no speaker, only the phones and the logbook are used.
+
+**Quiet hours and nobody home.** In quiet hours (22:00 to 07:00) the speakers
+stay silent and the phones are still told. If you pick **People** and all of
+them are away, the speakers also stay silent and the phones get "Someone rang
+the doorbell while nobody was home." Leave **People** empty to always chime.
+
+**Door slam filter.** A slammed door shakes the gong too. Pick the **Door
+contacts** of the doors that can slam: if any of them changed (opened,
+closed, or went unavailable) in the **Door slam window** (10 seconds) before
+the vibration, or changes in the 10 seconds after it, nothing happens. This
+means the bell is announced 10 seconds after the vibration, when the window
+has passed. A change of a contact's attributes only (for example its battery
+level) does not count. Set the window to 0 to ring at once.
+
+**Cooldown.** After a ring, vibrations are ignored for **Cooldown** seconds
+(30), so a visitor who rings twice, or a gong that rings on, is announced once.
+
+**The chime URL.** Cuest serves a chime for this at `/cuest/doorbell.wav` on
+your Home Assistant, for example
+`http://homeassistant.local:8123/cuest/doorbell.wav`. Use the address your
+speakers can reach: a full URL with the host and port you use for Home
+Assistant (an IP address works if the name does not resolve on the speakers).
+It plays through Music Assistant (`music_assistant.play_announcement`) at
+**Chime volume** (60 %) without a pre-announce sound. Any other sound file
+that is reachable by URL works too.
+
+**Sensitivity tip.** A sensitive vibration sensor also reacts to footsteps and
+traffic. Start with the sensitivity set to "low" (in Zigbee2MQTT, the sensor's
+**Sensitivity** setting), ring the bell, and raise it only if the ring
+does not show up.
+
+**Never depends on Cuest.** It has no Cuest input and never adds a quest. It
+only tells you about the bell: it never opens or unlocks a door.
+
+| Input | What it does | Default |
+|---|---|---|
+| Vibration sensor | The binary sensor on the gong. | required |
+| Door contacts (optional) | Contact sensors of doors that can slam. | none |
+| Door slam window (seconds) | Door changes this close to the vibration cancel the ring (0 to 60). | 10 |
+| Cooldown (seconds) | Vibrations after a ring are ignored for this long (0 to 300). | 30 |
+| People (optional) | When all are away, speakers are silent and the away message is sent. | none |
+| Phones (optional) | Phones that get the message. | none |
+| Speakers (optional) | Players that play the chime. | none |
+| Chime URL (optional) | Full URL of the chime sound. | empty |
+| Chime volume | Volume of the chime in percent. | 60 |
+| Quiet hours start / end | The speakers stay silent in between. | 22:00 / 07:00 |
+| Wording | Title, message and message while away. | English texts |
+
+Example inputs in German (Wording section):
+
+```yaml
+bell_sensor: binary_sensor.gong_vibration
+door_contacts: [binary_sensor.haustuer]
+speakers: [media_player.kueche, media_player.wohnzimmer]
+chime_url: http://homeassistant.local:8123/cuest/doorbell.wav
+title: Türklingel
+message: Jemand ist an der Tür.
+away_message: Jemand hat geklingelt, während niemand zu Hause war.
+```
+
 ## Device care: daily digest
 
 [![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FLetsManu%2Fcuest%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcuest%2Fdevice_care_digest.yaml)

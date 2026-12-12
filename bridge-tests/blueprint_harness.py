@@ -372,6 +372,7 @@ EXAMPLES: dict[str, dict[str, dict]] = {
             "message": "Es klingelt unten.",
             "open_button": "Öffnen",
             "opened_message": "Tür geöffnet.",
+            "unreachable_message": "Der Türöffner ist gerade nicht erreichbar.",
             "too_late_message": "Das Klingeln ist schon eine Weile her, die Tür bleibt zu.",
         },
     },
@@ -391,6 +392,8 @@ EXAMPLES: dict[str, dict[str, dict]] = {
             "jammed_message": "Das Schloss der Haustür klemmt. Bitte nachsehen.",
             "lock_button": "Absperren",
             "locked_message": "Haustür abgesperrt.",
+            "unreachable_message": "Das Schloss der Haustür ist gerade nicht erreichbar.",
+            "unconfirmed_message": "Das Schloss hat nicht bestätigt. Bitte die Tür prüfen.",
         },
     },
     "nfc_complete_quest.yaml": {

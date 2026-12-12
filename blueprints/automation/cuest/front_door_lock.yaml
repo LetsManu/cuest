@@ -106,8 +106,20 @@ blueprint:
             text:
         locked_message:
           name: Locked message
-          description: Text after the door was locked.
+          description: Text after the lock confirmed that the door is locked.
           default: Front door locked.
+          selector:
+            text:
+        unreachable_message:
+          name: Lock unreachable message
+          description: Text when the Lock button is tapped and the lock does not answer.
+          default: The front door lock can't be reached right now.
+          selector:
+            text:
+        unconfirmed_message:
+          name: Not confirmed message
+          description: Text when the lock does not confirm within a minute.
+          default: The lock did not confirm. Please check the door.
           selector:
             text:
 mode: queued
@@ -160,6 +172,8 @@ variables:
   jammed_message: !input jammed_message
   lock_button: !input lock_button
   locked_message: !input locked_message
+  unreachable_message: !input unreachable_message
+  unconfirmed_message: !input unconfirmed_message
   door_open: >-
     {{ (door_contact | string | trim) != '' and is_state(door_contact, 'on') }}
   # Night and away only speak when the lock really is not locked.
@@ -169,24 +183,36 @@ variables:
   # The Lock button only goes with a night or away message, and only while
   # the door is shut.
   with_button: "{{ trigger.id in ['night', 'away'] and not door_open }}"
+  # Seen before locking: an unreachable lock is skipped by Home Assistant
+  # without an error, so a tap would otherwise look like it worked.
+  unreachable: "{{ states(lock) in ['unavailable', 'unknown'] }}"
   text: >-
     {% if trigger.id == 'jammed' %}{{ jammed_message }}
     {% elif door_open %}{{ open_message }}
-    {% elif trigger.id == 'tap' %}{{ locked_message }}
+    {% elif trigger.id == 'tap' %}{{ unreachable_message if unreachable else locked_message }}
     {% elif trigger.id == 'away' %}{{ away_message }}
     {% else %}{{ night_message }}{% endif %}
 actions:
   - condition: template
     value_template: "{{ speak }}"
-  # A tap locks the door, unless it is open. If locking fails, the run stops
-  # here and "locked" is never announced.
+  # A tap locks the door, unless it is open or the lock cannot be reached. If
+  # locking fails, the run stops here. Then it says "locked" only when the lock
+  # reports it (a jammed lock ends the wait too).
   - if:
       - condition: template
-        value_template: "{{ trigger.id == 'tap' and not door_open }}"
+        value_template: "{{ trigger.id == 'tap' and not door_open and not unreachable }}"
     then:
       - action: lock.lock
         data:
           entity_id: "{{ lock }}"
+      - wait_template: "{{ states(lock) in ['locked', 'jammed'] }}"
+        timeout: 60
+        continue_on_timeout: true
+      - variables:
+          text: >-
+            {% if states(lock) == 'locked' %}{{ locked_message }}
+            {% elif states(lock) == 'jammed' %}{{ jammed_message }}
+            {% else %}{{ unconfirmed_message }}{% endif %}
   - repeat:
       for_each: "{{ phones }}"
       sequence:

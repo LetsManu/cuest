@@ -954,8 +954,10 @@ contacts** of the doors that can slam: if any of them changed (opened,
 closed, or went unavailable) in the **Door slam window** (10 seconds) before
 the vibration, or changes in the 10 seconds after it, nothing happens. This
 means the bell is announced 10 seconds after the vibration, when the window
-has passed. A change of a contact's attributes only (for example its battery
-level) does not count. Set the window to 0 to ring at once.
+has passed. This wait also applies when you pick no door contacts: the chime
+then plays the same number of seconds after the ring. A change of a contact's
+attributes only (for example its battery level) does not count. Set the window
+to 0 to ring at once.
 
 **Cooldown.** After a ring, vibrations are ignored for **Cooldown** seconds
 (30), so a visitor who rings twice, or a gong that rings on, is announced once.
@@ -967,12 +969,15 @@ speakers can reach: a full URL with the host and port you use for Home
 Assistant (an IP address works if the name does not resolve on the speakers).
 It plays through Music Assistant (`music_assistant.play_announcement`) at
 **Chime volume** (60 %) without a pre-announce sound. Any other sound file
-that is reachable by URL works too.
+that is reachable by URL works too. The chime needs Music Assistant: without
+it the speaker step fails and the run stops after the phones are told.
 
 **Sensitivity tip.** A sensitive vibration sensor also reacts to footsteps and
 traffic. Start with the sensitivity set to "low" (in Zigbee2MQTT, the sensor's
 **Sensitivity** setting), ring the bell, and raise it only if the ring
-does not show up.
+does not show up. Zigbee2MQTT also holds the DJT11LM `vibration` sensor "on" for
+`vibration_timeout` (90 seconds by default). Set it to a few seconds, below
+**Cooldown**, or repeat rings and rings shortly after a door slam go unnoticed.
 
 **Never depends on Cuest.** It has no Cuest input and never adds a quest. It
 only tells you about the bell: it never opens or unlocks a door.
@@ -1029,8 +1034,15 @@ only.
 the door only if the latest ring is at most **Open window** minutes old (3);
 you then get "Door opened." After that, the tap opens nothing and you get "That
 ring was a while ago, so the door stays closed." Leave **Door opener** empty to
-get the message without a button. The blueprint never opens the door by itself,
-only when you tap Open.
+get the message without a button. If the opener is unavailable when you tap, nothing
+is opened and you get "The door opener can't be reached right now." (a button
+that has never been pressed shows as unknown and still works). On iPhone the
+Open button asks you to unlock the phone first. The blueprint never opens the
+door by itself, only when you tap Open.
+
+**One instance per ring entity.** The Open button's action id comes from the
+ring entity. Use one instance per ring entity and put all phones in it; two
+instances for the same ring would both react to one tap.
 
 **Quiet hours.** In quiet hours (22:00 to 07:00) the speakers stay silent and
 the phones are still told, with the Open button. There is no away rule: someone
@@ -1039,7 +1051,8 @@ downstairs may be a delivery, so the phones always hear it.
 **The chime URL.** Works like the doorbell's: for example
 `http://homeassistant.local:8123/cuest/doorbell.wav`, played through Music
 Assistant at **Chime volume** (60 %). One speaker that does not answer never
-stops the others or the phones.
+stops the others or the phones. Without Music Assistant the speaker step fails
+and the run stops after the phones are told.
 
 **Never depends on Cuest.** It has no Cuest input and never adds a quest.
 
@@ -1053,7 +1066,7 @@ stops the others or the phones.
 | Chime URL (optional) | Full URL of the chime sound. | empty |
 | Chime volume | Volume of the chime in percent. | 60 |
 | Quiet hours start / end | The speakers stay silent in between. | 22:00 / 07:00 |
-| Wording | Title, message, Open button, and the messages after opening and after the window. | English texts |
+| Wording | Title, message, Open button, and the messages after opening, when the opener is unreachable and after the window. | English texts |
 
 Example inputs in German (Wording section):
 
@@ -1066,6 +1079,7 @@ title: Gegensprechanlage
 message: Es klingelt unten.
 open_button: Öffnen
 opened_message: Tür geöffnet.
+unreachable_message: Der Türöffner ist gerade nicht erreichbar.
 too_late_message: Das Klingeln ist schon eine Weile her, die Tür bleibt zu.
 ```
 
@@ -1099,11 +1113,22 @@ the door is open) and the night and away messages say "The front door is still
 open." without a button, because locking an open door does not help.
 
 **The Lock button.** Tapping Lock calls `lock.lock` on your lock and you get
-"Front door locked." The tap works at any time of day, also hours after the
-message. If the door contact says the door is open when you tap, nothing is
-locked and you get "The front door is still open." If the lock does not
-answer, you get no "locked" message. The blueprint never locks the door by
-itself, only when you tap Lock.
+The tap works at any time of day, also hours after the message.
+
+- If the door contact says the door is open when you tap, nothing is locked and
+  you get "The front door is still open." That message has no Lock button, so
+  close the door and use the Nuki app.
+- If the lock is unavailable or unknown, nothing is locked and you get "The
+  front door lock can't be reached right now."
+- Otherwise it calls `lock.lock` and waits up to a minute for the lock to report
+  `locked` ("Front door locked.") or `jammed` ("The front door lock is stuck.
+  Please have a look."). If it reports neither in that time, you get "The lock
+  did not confirm. Please check the door."
+- A lock that is already locked is locked again and confirmed from its state.
+
+One instance per lock: the Lock button's action id comes from the lock, so put
+all phones in that one instance. The stuck alert ignores the door contact. The
+blueprint never locks the door by itself, only when you tap Lock.
 
 **Never depends on Cuest.** It has no Cuest input and never adds a quest.
 
@@ -1115,7 +1140,7 @@ itself, only when you tap Lock.
 | Away for | How long everyone must be away. | 10 minutes |
 | Night check | Time of the daily check. | 23:00 |
 | Phones (optional) | Phones that get the messages. | none |
-| Wording | Title, the night, away, open and stuck messages, the Lock button and the locked message. | English texts |
+| Wording | Title, the night, away, open and stuck messages, the Lock button, and the locked, unreachable and not-confirmed messages. | English texts |
 
 Example inputs in German (Wording section):
 
@@ -1128,6 +1153,8 @@ night_message: Die Haustür ist noch nicht abgesperrt.
 away_message: Alle sind weg und die Haustür ist nicht abgesperrt.
 open_message: Die Haustür steht noch offen.
 jammed_message: Das Schloss der Haustür klemmt. Bitte nachsehen.
+unreachable_message: Das Schloss der Haustür ist gerade nicht erreichbar.
+unconfirmed_message: Das Schloss hat nicht bestätigt. Bitte die Tür prüfen.
 lock_button: Absperren
 locked_message: Haustür abgesperrt.
 ```

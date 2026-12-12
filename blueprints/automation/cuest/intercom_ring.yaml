@@ -123,6 +123,12 @@ blueprint:
           default: Door opened.
           selector:
             text:
+        unreachable_message:
+          name: Opener unreachable message
+          description: Text when Open is tapped and the door opener does not answer.
+          default: The door opener can't be reached right now.
+          selector:
+            text:
         too_late_message:
           name: Message after the window
           description: Text when Open is tapped after the open window has passed.
@@ -177,6 +183,7 @@ variables:
   open_button: !input open_button
   opened_message: !input opened_message
   too_late_message: !input too_late_message
+  unreachable_message: !input unreachable_message
 actions:
   - choose:
       # A ring: tell everyone, with an Open button when there is an opener.
@@ -213,6 +220,8 @@ actions:
                           actions:
                             - action: "{{ action_id }}"
                               title: "{{ open_button }}"
+                              # iOS asks to unlock the phone first (Android ignores it).
+                              authenticationRequired: true
                   else:
                     - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
                       continue_on_error: true
@@ -251,9 +260,16 @@ actions:
                 {% set ring = states[ring_entity] %}
                 {{ ring is not none
                    and (now() - ring.last_changed).total_seconds() <= (open_window | float(3)) * 60 }}
+              # Home Assistant skips an unavailable opener without an error. A
+              # button is "unknown" until its first press, which is fine.
+              unreachable: "{{ is_state(door_opener, 'unavailable') }}"
+              text: >-
+                {% if unreachable %}{{ unreachable_message }}
+                {% elif in_time %}{{ opened_message }}
+                {% else %}{{ too_late_message }}{% endif %}
           - if:
               - condition: template
-                value_template: "{{ in_time }}"
+                value_template: "{{ in_time and not unreachable }}"
             then:
               - choose:
                   - conditions:
@@ -277,6 +293,6 @@ actions:
                   continue_on_error: true
                   data:
                     title: "{{ title }}"
-                    message: "{{ opened_message if in_time else too_late_message }}"
+                    message: "{{ text | trim }}"
                     data:
                       tag: cuest-intercom

@@ -473,14 +473,26 @@ NIGHT_TEXT = ("Front door", "The front door is not locked yet.")
 AWAY_TEXT = ("Front door", "Everyone is out and the front door is not locked.")
 OPEN_TEXT = ("Front door", "The front door is still open.")
 JAMMED_TEXT = ("Front door", "The front door lock is stuck. Please have a look.")
+UNREACHABLE_TEXT = ("Front door", "The front door lock can't be reached right now.")
+UNCONFIRMED_TEXT = ("Front door", "The lock did not confirm. Please check the door.")
 
 
 async def _front(hass, freezer, *, lock_state="unlocked", contact=None, persons=(),
-                 person_state="home", start="2026-12-12 22:59:00", **inputs):
-    """A front door guard with a phone; returns (phone, lock.lock calls)."""
+                 person_state="home", start="2026-12-12 22:59:00", effect="locked", **inputs):
+    """A front door guard with a phone; returns (phone, lock.lock calls).
+
+    `lock.lock` sets the lock to `effect` (None: the state does not change).
+    """
     await at(hass, freezer, start)
     device, phone = mock_phone(hass)
-    locked = async_mock_service(hass, "lock", "lock")
+    locked: list = []
+
+    async def lock_lock(call):
+        locked.append(call)
+        if effect:
+            hass.states.async_set(NUKI, effect)
+
+    hass.services.async_register("lock", "lock", lock_lock)
     hass.states.async_set(NUKI, lock_state)
     config = {"lock": NUKI, "notify_devices": [device]}
     if contact:
@@ -695,3 +707,150 @@ async def test_lock_old_phone_does_not_stop_the_message(blueprints, freezer, cap
     await at(hass, freezer, "2026-12-12 23:00:00")
     assert _texts(phone) == [NIGHT_TEXT]
     assert automation_warnings(caplog) == []
+
+
+@pytest.mark.parametrize("state", ["unavailable", "unknown"])
+async def test_lock_tap_on_unreachable_lock_says_so(blueprints, freezer, state) -> None:
+    hass = blueprints
+    phone, locked = await _front(hass, freezer)
+    await at(hass, freezer, "2026-12-12 23:00:00")
+    hass.states.async_set(NUKI, state)
+    await tap_action(hass, phone[0], "Lock")
+    assert locked == []
+    assert _texts(phone)[1:] == [UNREACHABLE_TEXT]
+    assert "actions" not in phone[1].data["data"]
+    assert phone[1].data["data"]["tag"] == "cuest-front-door"
+
+
+async def test_lock_tap_door_open_beats_unreachable(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, locked = await _front(hass, freezer, contact=CONTACT)
+    await at(hass, freezer, "2026-12-12 23:00:00")
+    hass.states.async_set(CONTACT, "on")
+    hass.states.async_set(NUKI, "unavailable")
+    await tap_action(hass, phone[0], "Lock")
+    assert locked == []
+    assert _texts(phone)[1:] == [OPEN_TEXT]
+
+
+async def test_lock_tap_without_confirmation_says_so_after_a_minute(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, locked = await _front(hass, freezer, effect=None)
+    await at(hass, freezer, "2026-12-12 23:00:00")
+    await tap_action(hass, phone[0], "Lock")
+    assert len(locked) == 1
+    await at(hass, freezer, "2026-12-12 23:00:59")
+    assert len(phone) == 1
+    await at(hass, freezer, "2026-12-12 23:01:01")
+    assert _texts(phone)[1:] == [UNCONFIRMED_TEXT]
+    assert "actions" not in phone[1].data["data"]
+
+
+async def test_lock_tap_waits_for_the_lock_to_finish(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, locked = await _front(hass, freezer, effect="locking")
+    await at(hass, freezer, "2026-12-12 23:00:00")
+    await tap_action(hass, phone[0], "Lock")
+    assert len(phone) == 1
+    await at(hass, freezer, "2026-12-12 23:00:20")
+    hass.states.async_set(NUKI, "locked")
+    await settle(hass)
+    assert _texts(phone)[1:] == [("Front door", "Front door locked.")]
+
+
+async def test_lock_tap_jammed_lock_says_stuck(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, locked = await _front(hass, freezer, effect="jammed")
+    await at(hass, freezer, "2026-12-12 23:00:00")
+    await tap_action(hass, phone[0], "Lock")
+    assert len(locked) == 1
+    # The jammed trigger and the tap both speak the stuck message; never "locked".
+    assert JAMMED_TEXT in _texts(phone)[1:]
+    assert ("Front door", "Front door locked.") not in _texts(phone)
+    assert UNCONFIRMED_TEXT not in _texts(phone)
+
+
+async def test_lock_jammed_alert_ignores_the_door_contact(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, _ = await _front(hass, freezer, lock_state="locked", contact=CONTACT,
+                            start="2026-12-12 15:00:00")
+    hass.states.async_set(CONTACT, "on")
+    hass.states.async_set(NUKI, "jammed")
+    await settle(hass)
+    assert _texts(phone) == [JAMMED_TEXT]
+
+
+async def test_lock_new_wording_is_configurable(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, _ = await _front(hass, freezer, unreachable_message="Nicht erreichbar.",
+                            unconfirmed_message="Keine Bestätigung.", effect=None)
+    await at(hass, freezer, "2026-12-12 23:00:00")
+    hass.states.async_set(NUKI, "unavailable")
+    await tap_action(hass, phone[0], "Lock")
+    assert _texts(phone)[1:] == [("Front door", "Nicht erreichbar.")]
+    hass.states.async_set(NUKI, "unlocked")
+    await tap_action(hass, phone[0], "Lock")
+    await at(hass, freezer, "2026-12-12 23:01:30")
+    assert _texts(phone)[2:] == [("Front door", "Keine Bestätigung.")]
+
+
+# --- intercom: reachability, sensor ring, authentication --------------------
+
+OPENER_UNREACHABLE = ("Intercom", "The door opener can't be reached right now.")
+
+
+@pytest.mark.parametrize("opener", [LOCK, BUTTON])
+async def test_intercom_tap_on_unavailable_opener_says_so(blueprints, freezer, opener) -> None:
+    hass = blueprints
+    phone, announce, logbook, opened = await _intercom(hass, freezer, opener=opener)
+    hass.states.async_set(opener, "unavailable")
+    await _press(hass)
+    await at(hass, freezer, "2026-12-12 15:01:00")
+    await tap_action(hass, phone[0], "Open")
+    assert opened["lock"] == [] and opened["button"] == []
+    assert _texts(phone)[1:] == [OPENER_UNREACHABLE]
+    assert "actions" not in phone[1].data["data"]
+
+
+async def test_intercom_button_opener_unknown_state_still_opens(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, announce, logbook, opened = await _intercom(hass, freezer, opener=BUTTON)
+    hass.states.async_set(BUTTON, "unknown")  # a button is unknown until first pressed
+    await _press(hass)
+    await at(hass, freezer, "2026-12-12 15:01:00")
+    await tap_action(hass, phone[0], "Open")
+    assert len(opened["button"]) == 1
+    assert _texts(phone)[1:] == [("Intercom", "Door opened.")]
+
+
+async def test_intercom_unreachable_message_is_configurable(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, announce, logbook, opened = await _intercom(
+        hass, freezer, unreachable_message="Nicht erreichbar.")
+    hass.states.async_set(LOCK, "unavailable")
+    await _press(hass)
+    await tap_action(hass, phone[0], "Open")
+    assert _texts(phone)[1:] == [("Intercom", "Nicht erreichbar.")]
+
+
+async def test_intercom_ring_with_sensor_entity(blueprints, freezer) -> None:
+    hass = blueprints
+    ring = "sensor.opener_ring_time"
+    phone, announce, logbook, opened = await _intercom(
+        hass, freezer, ring=ring, initial="2026-12-12T14:00:00+00:00")
+    await _press(hass, ring, "2026-12-12T14:05:00+00:00")
+    assert len(phone) == 1 and len(announce) == 1 and len(logbook) == 1
+    await _press(hass, ring, "unavailable")
+    await _press(hass, ring, "2026-12-12T14:06:00+00:00")
+    assert len(phone) == 1  # coming back from unavailable is no ring
+    await _press(hass, ring, "2026-12-12T14:07:00+00:00")
+    assert len(phone) == 2
+    await tap_action(hass, phone[1], "Open")
+    assert len(opened["lock"]) == 1
+
+
+async def test_intercom_open_button_asks_to_unlock_the_phone(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, announce, logbook, _ = await _intercom(hass, freezer)
+    await _press(hass)
+    assert phone[0].data["data"]["actions"][0]["authenticationRequired"] is True

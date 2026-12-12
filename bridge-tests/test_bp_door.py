@@ -1,4 +1,4 @@
-"""Door devices: the doorbell (vibration sensor on an old gong)."""
+"""Door devices: the doorbell (vibration sensor on an old gong) and the intercom ring."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from blueprint_harness import (
     mock_old_phone,
     mock_phone,
     settle,
+    tap_action,
 )
 
 DOORBELL = "doorbell_vibration.yaml"
@@ -235,3 +236,211 @@ async def test_doorbell_from_unavailable_does_not_ring(blueprints, freezer) -> N
     await _ring(hass)
     await at(hass, freezer, "2026-12-12 15:00:20")
     assert phone == [] and announce == [] and logbook == []
+
+
+# --- intercom ring ----------------------------------------------------------
+
+INTERCOM = "intercom_ring.yaml"
+RING_BS = "binary_sensor.opener_ring"
+RING_EVENT = "event.opener_ring"
+LOCK = "lock.opener"
+BUTTON = "button.opener_open"
+
+
+async def _intercom(hass, freezer, *, ring=RING_BS, initial="off", opener=LOCK,
+                    start="2026-12-12 15:00:00", **inputs):
+    """An intercom ring with a phone, kueche (playing), bad (idle) and tv (off) speakers."""
+    await at(hass, freezer, start)
+    device, phone = mock_phone(hass)
+    announce, logbook = _mocks(hass)
+    opened = {
+        "lock": async_mock_service(hass, "lock", "open"),
+        "button": async_mock_service(hass, "button", "press"),
+    }
+    speakers = await _speakers(hass, kueche="playing", bad="idle", tv="off")
+    hass.states.async_set(ring, initial)
+    config = {
+        "ring_entity": ring,
+        "notify_devices": [device],
+        "speakers": speakers,
+        "chime_url": CHIME,
+    }
+    if opener:
+        config["door_opener"] = opener
+    config.update(inputs)
+    await add_automation(hass, INTERCOM, config)
+    return phone, announce, logbook, opened
+
+
+async def _press(hass, entity=RING_BS, state="on") -> None:
+    hass.states.async_set(entity, state)
+    await settle(hass)
+
+
+async def test_intercom_ring_binary_sensor(blueprints, freezer, caplog) -> None:
+    hass = blueprints
+    phone, announce, logbook, _ = await _intercom(hass, freezer)
+    await _press(hass)
+    assert _texts(phone) == [("Intercom", "Someone is ringing downstairs.")]
+    data = phone[0].data["data"]
+    assert data["tag"] == "cuest-intercom"
+    assert [b["title"] for b in data["actions"]] == ["Open"]
+    assert data["actions"][0]["action"] == "CUEST_INTERCOM_OPEN_binary_sensor_opener_ring"
+    assert len(announce) == 1
+    assert sorted(announce[0].data["entity_id"]) == ["media_player.bad", "media_player.kueche"]
+    assert announce[0].data["url"] == CHIME
+    assert announce[0].data["use_pre_announce"] is False
+    assert len(logbook) == 1
+    assert logbook[0].data["name"] == "Intercom"
+    assert logbook[0].data["message"] == "Someone is ringing downstairs."
+    assert automation_warnings(caplog) == []
+
+
+async def test_intercom_binary_sensor_turning_off_does_not_ring(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, announce, logbook, _ = await _intercom(hass, freezer, initial="on")
+    await _press(hass, state="off")
+    assert phone == [] and announce == [] and logbook == []
+
+
+async def test_intercom_attribute_change_does_not_ring(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, announce, logbook, _ = await _intercom(hass, freezer)
+    await _press(hass)
+    assert len(phone) == 1
+    hass.states.async_set(RING_BS, "on", {"battery": 80})
+    await settle(hass)
+    assert len(phone) == 1
+
+
+async def test_intercom_ring_event_entity(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, announce, logbook, _ = await _intercom(
+        hass, freezer, ring=RING_EVENT, initial="2026-12-12T14:00:00.000+00:00")
+    await _press(hass, RING_EVENT, "2026-12-12T14:05:00.000+00:00")
+    await _press(hass, RING_EVENT, "2026-12-12T14:06:00.000+00:00")
+    assert len(phone) == 2 and len(announce) == 2 and len(logbook) == 2
+
+
+@pytest.mark.parametrize("ring", [RING_BS, RING_EVENT])
+async def test_intercom_from_unavailable_does_not_ring(blueprints, freezer, ring) -> None:
+    hass = blueprints
+    phone, announce, logbook, _ = await _intercom(hass, freezer, ring=ring)
+    await _press(hass, ring, "unavailable")
+    await _press(hass, ring, "on" if ring == RING_BS else "2026-12-12T14:05:00.000+00:00")
+    assert phone == [] and announce == [] and logbook == []
+
+
+async def test_intercom_going_unavailable_does_not_ring(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, announce, logbook, _ = await _intercom(
+        hass, freezer, ring=RING_EVENT, initial="2026-12-12T14:00:00.000+00:00")
+    await _press(hass, RING_EVENT, "unavailable")
+    assert phone == [] and announce == [] and logbook == []
+
+
+async def test_intercom_open_with_lock(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, announce, logbook, opened = await _intercom(hass, freezer)
+    await _press(hass)
+    await at(hass, freezer, "2026-12-12 15:01:00")
+    await tap_action(hass, phone[0], "Open")
+    assert [c.data["entity_id"] for c in opened["lock"]] == [LOCK]
+    assert opened["button"] == []
+    assert _texts(phone)[1:] == [("Intercom", "Door opened.")]
+    assert phone[1].data["data"]["tag"] == "cuest-intercom"
+    assert "actions" not in phone[1].data["data"]
+    assert len(phone) == 2
+
+
+async def test_intercom_open_with_button(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, announce, logbook, opened = await _intercom(hass, freezer, opener=BUTTON)
+    await _press(hass)
+    await at(hass, freezer, "2026-12-12 15:01:00")
+    await tap_action(hass, phone[0], "Open")
+    assert [c.data["entity_id"] for c in opened["button"]] == [BUTTON]
+    assert opened["lock"] == []
+    assert _texts(phone)[1:] == [("Intercom", "Door opened.")]
+
+
+async def test_intercom_tap_too_late(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, announce, logbook, opened = await _intercom(hass, freezer)
+    await _press(hass)
+    await at(hass, freezer, "2026-12-12 15:04:00")
+    await tap_action(hass, phone[0], "Open")
+    assert opened["lock"] == [] and opened["button"] == []
+    assert _texts(phone)[1:] == [
+        ("Intercom", "That ring was a while ago, so the door stays closed.")]
+
+
+async def test_intercom_open_window_is_configurable(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, announce, logbook, opened = await _intercom(hass, freezer, open_window=10)
+    await _press(hass)
+    await at(hass, freezer, "2026-12-12 15:09:00")
+    await tap_action(hass, phone[0], "Open")
+    assert len(opened["lock"]) == 1
+
+
+async def test_intercom_tap_after_new_ring_uses_the_newest_ring(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, announce, logbook, opened = await _intercom(hass, freezer)
+    await _press(hass)
+    await at(hass, freezer, "2026-12-12 15:04:00")
+    await _press(hass, state="off")
+    await _press(hass)
+    await at(hass, freezer, "2026-12-12 15:05:00")
+    await tap_action(hass, phone[0], "Open")
+    assert len(opened["lock"]) == 1
+
+
+async def test_intercom_without_opener_has_no_button(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, announce, logbook, opened = await _intercom(hass, freezer, opener="")
+    await _press(hass)
+    assert _texts(phone) == [("Intercom", "Someone is ringing downstairs.")]
+    assert "actions" not in phone[0].data["data"]
+    assert len(announce) == 1 and len(logbook) == 1
+
+
+async def test_intercom_quiet_hours_phone_only(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, announce, logbook, _ = await _intercom(hass, freezer, start="2026-12-12 23:30:00")
+    await _press(hass)
+    assert _texts(phone) == [("Intercom", "Someone is ringing downstairs.")]
+    assert [b["title"] for b in phone[0].data["data"]["actions"]] == ["Open"]
+    assert announce == []
+    assert len(logbook) == 1
+
+
+@pytest.mark.parametrize("case", ["no_chime_url", "speakers_off"])
+async def test_intercom_no_chime_url_or_speakers_still_tells_phone(blueprints, freezer, case) -> None:
+    hass = blueprints
+    inputs = {"chime_url": ""} if case == "no_chime_url" else {}
+    phone, announce, logbook, _ = await _intercom(hass, freezer, **inputs)
+    if case == "speakers_off":
+        await _speakers(hass, kueche="off", bad="standby", tv="unavailable")
+    await _press(hass)
+    assert len(phone) == 1 and announce == [] and len(logbook) == 1
+
+
+async def test_intercom_old_phone_does_not_stop_the_ring(blueprints, freezer, caplog) -> None:
+    hass = blueprints
+    await at(hass, freezer, "2026-12-12 15:00:00")
+    device, phone = mock_phone(hass)
+    announce, logbook = _mocks(hass)
+    async_mock_service(hass, "lock", "open")
+    speakers = await _speakers(hass, kueche="playing")
+    hass.states.async_set(RING_BS, "off")
+    await add_automation(hass, INTERCOM, {
+        "ring_entity": RING_BS,
+        "door_opener": LOCK,
+        "notify_devices": [mock_old_phone(hass), REMOVED_PHONE, device],
+        "speakers": speakers,
+        "chime_url": CHIME,
+    })
+    await _press(hass)
+    assert len(phone) == 1 and len(announce) == 1 and len(logbook) == 1
+    assert automation_warnings(caplog) == []

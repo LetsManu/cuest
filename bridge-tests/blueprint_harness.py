@@ -356,6 +356,25 @@ EXAMPLES: dict[str, dict[str, dict]] = {
             "away_message": "Jemand hat geklingelt, während niemand zu Hause war.",
         },
     },
+    "intercom_ring.yaml": {
+        "minimal": {"ring_entity": "binary_sensor.opener_ring"},
+        "full": {
+            "ring_entity": "binary_sensor.opener_ring",
+            "door_opener": "lock.opener",
+            "open_window": 3,
+            "notify_devices": ["0123456789abcdef0123456789abcdef"],
+            "speakers": ["media_player.kueche", "media_player.bad"],
+            "chime_url": "http://homeassistant.local:8123/cuest/doorbell.wav",
+            "chime_volume": 60,
+            "quiet_start": "22:00:00",
+            "quiet_end": "07:00:00",
+            "title": "Gegensprechanlage",
+            "message": "Es klingelt unten.",
+            "open_button": "Öffnen",
+            "opened_message": "Tür geöffnet.",
+            "too_late_message": "Das Klingeln ist schon eine Weile her, die Tür bleibt zu.",
+        },
+    },
     "nfc_complete_quest.yaml": {
         "minimal": {"tag": "dishwasher-tag"},
         "full": {

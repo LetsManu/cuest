@@ -1003,6 +1003,72 @@ message: Jemand ist an der Tür.
 away_message: Jemand hat geklingelt, während niemand zu Hause war.
 ```
 
+## Intercom ring (Nuki Opener)
+
+[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FLetsManu%2Fcuest%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcuest%2Fintercom_ring.yaml)
+
+Import URL:
+`https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/intercom_ring.yaml`
+
+Reacts to the ring of a door intercom that a Nuki Opener listens to (through
+Nuki Hub and MQTT). When it rings:
+
+- your **Phones** get "Someone is ringing downstairs." with an **Open** button;
+- the **Speakers** you pick that are on (playing or idle) play the chime;
+- the logbook gets an "Intercom" entry.
+
+**The ring entity.** After pairing, Nuki Hub names the ring entity itself
+(look under the Opener's device in Home Assistant). Pick whichever of these it
+created: a binary sensor rings when it turns on, an event entity rings on every
+new event, and a sensor rings on every change to a real value. Going from or
+to unavailable or unknown never rings, and neither does a change of attributes
+only.
+
+**The Open button.** Pick the **Door opener**: a lock (the button calls
+`lock.open`) or a button entity (it calls `button.press`). Tapping Open opens
+the door only if the latest ring is at most **Open window** minutes old (3);
+you then get "Door opened." After that, the tap opens nothing and you get "That
+ring was a while ago, so the door stays closed." Leave **Door opener** empty to
+get the message without a button. The blueprint never opens the door by itself,
+only when you tap Open.
+
+**Quiet hours.** In quiet hours (22:00 to 07:00) the speakers stay silent and
+the phones are still told, with the Open button. There is no away rule: someone
+downstairs may be a delivery, so the phones always hear it.
+
+**The chime URL.** Works like the doorbell's: for example
+`http://homeassistant.local:8123/cuest/doorbell.wav`, played through Music
+Assistant at **Chime volume** (60 %). One speaker that does not answer never
+stops the others or the phones.
+
+**Never depends on Cuest.** It has no Cuest input and never adds a quest.
+
+| Input | What it does | Default |
+|---|---|---|
+| Ring | Binary sensor, event or sensor of the intercom ring. | required |
+| Door opener (optional) | Lock or button that opens the door; empty = no Open button. | empty |
+| Open window (minutes) | How long after a ring Open still works (1 to 15). | 3 |
+| Phones (optional) | Phones that get the message with the Open button. | none |
+| Speakers (optional) | Players that play the chime. | none |
+| Chime URL (optional) | Full URL of the chime sound. | empty |
+| Chime volume | Volume of the chime in percent. | 60 |
+| Quiet hours start / end | The speakers stay silent in between. | 22:00 / 07:00 |
+| Wording | Title, message, Open button, and the messages after opening and after the window. | English texts |
+
+Example inputs in German (Wording section):
+
+```yaml
+ring_entity: binary_sensor.nuki_opener_ring_detection
+door_opener: lock.nuki_opener
+speakers: [media_player.kueche, media_player.wohnzimmer]
+chime_url: http://homeassistant.local:8123/cuest/doorbell.wav
+title: Gegensprechanlage
+message: Es klingelt unten.
+open_button: Öffnen
+opened_message: Tür geöffnet.
+too_late_message: Das Klingeln ist schon eine Weile her, die Tür bleibt zu.
+```
+
 ## Device care: daily digest
 
 [![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FLetsManu%2Fcuest%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcuest%2Fdevice_care_digest.yaml)

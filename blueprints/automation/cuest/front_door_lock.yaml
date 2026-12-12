@@ -1,0 +1,240 @@
+blueprint:
+  name: Cuest - front door lock
+  description: >
+    Watches the front door lock (for example a Nuki). At night, and when
+    everyone has been away for a while, it tells your phones if the door is
+    not locked, with a "Lock" button. It also tells you when the lock is
+    stuck. If the door contact says the door is open, the message says so
+    and has no button. It locks the door only when you tap the button, never
+    by itself, and never adds a quest.
+  domain: automation
+  source_url: https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/front_door_lock.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    lock:
+      name: Front door lock
+      description: The lock of the front door.
+      selector:
+        entity:
+          filter:
+            domain: lock
+    door_contact:
+      name: Door contact (optional)
+      description: >
+        A sensor that is on while the door is open. Empty = the door is
+        never treated as open.
+      default: ""
+      selector:
+        entity:
+          filter:
+            domain: binary_sensor
+    persons:
+      name: People (optional)
+      description: >
+        When all of them have been away for the time below and the door is
+        not locked, you get a message. Leave empty to skip this check.
+      default: []
+      selector:
+        entity:
+          filter:
+            domain: person
+          multiple: true
+    away_delay:
+      name: Away for
+      description: How long everyone must be away before you get the message.
+      default:
+        hours: 0
+        minutes: 10
+        seconds: 0
+      selector:
+        duration:
+    night_time:
+      name: Night check
+      description: Time of the daily check whether the door is locked.
+      default: "23:00:00"
+      selector:
+        time:
+    notify_devices:
+      name: Phones (optional)
+      description: Phones with the Home Assistant Companion app that get the messages.
+      default: []
+      selector:
+        device:
+          integration: mobile_app
+          multiple: true
+    wording:
+      name: Wording
+      description: Texts of the messages and the button.
+      collapsed: true
+      input:
+        title:
+          name: Title
+          description: Title of the messages.
+          default: Front door
+          selector:
+            text:
+        night_message:
+          name: Night message
+          description: Text when the door is not locked at the night check.
+          default: The front door is not locked yet.
+          selector:
+            text:
+        away_message:
+          name: Message while away
+          description: Text when everyone is out and the door is not locked.
+          default: Everyone is out and the front door is not locked.
+          selector:
+            text:
+        open_message:
+          name: Open door message
+          description: Text when the door itself is open.
+          default: The front door is still open.
+          selector:
+            text:
+        jammed_message:
+          name: Stuck lock message
+          description: Text when the lock reports that it is stuck.
+          default: The front door lock is stuck. Please have a look.
+          selector:
+            text:
+        lock_button:
+          name: Lock button
+          description: Label of the button that locks the door.
+          default: Lock
+          selector:
+            text:
+        locked_message:
+          name: Locked message
+          description: Text after the lock confirmed that the door is locked.
+          default: Front door locked.
+          selector:
+            text:
+        unreachable_message:
+          name: Lock unreachable message
+          description: Text when the Lock button is tapped and the lock does not answer.
+          default: The front door lock can't be reached right now.
+          selector:
+            text:
+        unconfirmed_message:
+          name: Not confirmed message
+          description: Text when the lock does not confirm within a minute.
+          default: The lock did not confirm. Please check the door.
+          selector:
+            text:
+mode: queued
+max: 5
+max_exceeded: silent
+# One Lock action per lock (`this` is not known yet when triggers attach).
+trigger_variables:
+  lock: !input lock
+  persons: !input persons
+  action_id: "CUEST_LOCK_{{ lock | replace('.', '_') }}"
+triggers:
+  - trigger: time
+    id: night
+    at: !input night_time
+  # Everyone away: becomes true only with people picked and none of them home.
+  - trigger: template
+    id: away
+    value_template: >-
+      {{ persons | count > 0 and persons | select('is_state', 'home') | list | count == 0 }}
+    for: !input away_delay
+  - trigger: state
+    id: jammed
+    entity_id: !input lock
+    to: jammed
+  # The Lock button of a message.
+  - trigger: event
+    id: tap
+    event_type: mobile_app_notification_action
+    event_data:
+      action: "{{ action_id }}"
+variables:
+  door_contact: !input door_contact
+  notify_devices: !input notify_devices
+  # Phones whose Companion app is set up and loaded. An old or removed phone
+  # has no notify service, and calling it would stop the run.
+  phones: >-
+    {% set ns = namespace(ok=[]) %}
+    {% for d in notify_devices %}
+      {% set e = device_attr(d, 'config_entry_id') or device_attr(d, 'primary_config_entry') %}
+      {% if e and d not in ns.ok and config_entry_attr(e, 'domain') == 'mobile_app'
+         and config_entry_attr(e, 'state').value == 'loaded' %}
+        {% set ns.ok = ns.ok + [d] %}
+      {% endif %}
+    {% endfor %}
+    {{ ns.ok }}
+  title: !input title
+  night_message: !input night_message
+  away_message: !input away_message
+  open_message: !input open_message
+  jammed_message: !input jammed_message
+  lock_button: !input lock_button
+  locked_message: !input locked_message
+  unreachable_message: !input unreachable_message
+  unconfirmed_message: !input unconfirmed_message
+  door_open: >-
+    {{ (door_contact | string | trim) != '' and is_state(door_contact, 'on') }}
+  # Night and away only speak when the lock really is not locked.
+  not_locked: "{{ states(lock) in ['unlocked', 'open', 'opening', 'unlocking'] }}"
+  speak: >-
+    {{ trigger.id in ['tap', 'jammed'] or not_locked }}
+  # The Lock button only goes with a night or away message, and only while
+  # the door is shut.
+  with_button: "{{ trigger.id in ['night', 'away'] and not door_open }}"
+  # Seen before locking: an unreachable lock is skipped by Home Assistant
+  # without an error, so a tap would otherwise look like it worked.
+  unreachable: "{{ states(lock) in ['unavailable', 'unknown'] }}"
+  text: >-
+    {% if trigger.id == 'jammed' %}{{ jammed_message }}
+    {% elif door_open %}{{ open_message }}
+    {% elif trigger.id == 'tap' %}{{ unreachable_message if unreachable else locked_message }}
+    {% elif trigger.id == 'away' %}{{ away_message }}
+    {% else %}{{ night_message }}{% endif %}
+actions:
+  - condition: template
+    value_template: "{{ speak }}"
+  # A tap locks the door, unless it is open or the lock cannot be reached. If
+  # locking fails, the run stops here. Then it says "locked" only when the lock
+  # reports it (a jammed lock ends the wait too).
+  - if:
+      - condition: template
+        value_template: "{{ trigger.id == 'tap' and not door_open and not unreachable }}"
+    then:
+      - action: lock.lock
+        data:
+          entity_id: "{{ lock }}"
+      - wait_template: "{{ states(lock) in ['locked', 'jammed'] }}"
+        timeout: 60
+        continue_on_timeout: true
+      - variables:
+          text: >-
+            {% if states(lock) == 'locked' %}{{ locked_message }}
+            {% elif states(lock) == 'jammed' %}{{ jammed_message }}
+            {% else %}{{ unconfirmed_message }}{% endif %}
+  - repeat:
+      for_each: "{{ phones }}"
+      sequence:
+        - if:
+            - condition: template
+              value_template: "{{ with_button }}"
+          then:
+            - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+              continue_on_error: true
+              data:
+                title: "{{ title }}"
+                message: "{{ text | trim }}"
+                data:
+                  tag: cuest-front-door
+                  actions:
+                    - action: "{{ action_id }}"
+                      title: "{{ lock_button }}"
+          else:
+            - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+              continue_on_error: true
+              data:
+                title: "{{ title }}"
+                message: "{{ text | trim }}"
+                data:
+                  tag: cuest-front-door

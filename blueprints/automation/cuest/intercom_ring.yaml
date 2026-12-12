@@ -1,0 +1,298 @@
+blueprint:
+  name: Cuest - intercom ring
+  description: >
+    When the intercom rings (a Nuki Opener on the door intercom, through
+    Nuki Hub and MQTT), your phones get a message with an "Open" button, the
+    speakers you pick play a chime and the logbook notes it. The button opens
+    the door only when you tap it, and only within a few minutes of the ring.
+    Speakers stay quiet in quiet hours; phones are still told. It never
+    opens anything by itself and never adds a quest.
+  domain: automation
+  source_url: https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/intercom_ring.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    ring_entity:
+      name: Ring
+      description: >
+        The entity of the intercom ring: a binary sensor (rings when it turns
+        on), an event entity (rings on every new event) or a sensor (rings on
+        every change to a real value).
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+            - domain: event
+            - domain: sensor
+    door_opener:
+      name: Door opener (optional)
+      description: >
+        The lock or button that opens the door. Empty = the message has no
+        Open button.
+      default: ""
+      selector:
+        entity:
+          filter:
+            - domain: lock
+            - domain: button
+    open_window:
+      name: Open window (minutes)
+      description: How long after a ring the Open button still opens the door.
+      default: 3
+      selector:
+        number:
+          min: 1
+          max: 15
+          step: 1
+          unit_of_measurement: min
+    notify_devices:
+      name: Phones (optional)
+      description: Phones with the Home Assistant Companion app that get the ring.
+      default: []
+      selector:
+        device:
+          integration: mobile_app
+          multiple: true
+    speakers:
+      name: Speakers (optional)
+      description: >
+        Speakers (Music Assistant players) that play the chime. Only those
+        that are on are used.
+      default: []
+      selector:
+        entity:
+          filter:
+            domain: media_player
+          multiple: true
+    chime_url:
+      name: Chime URL (optional)
+      description: >
+        Full address of the chime sound, for example
+        http://homeassistant.local:8123/cuest/doorbell.wav. Empty = no chime.
+      default: ""
+      selector:
+        text:
+    chime_volume:
+      name: Chime volume
+      description: Volume of the chime in percent.
+      default: 60
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+    quiet_start:
+      name: Quiet hours start
+      description: In quiet hours the speakers stay silent; phones are still told.
+      default: "22:00:00"
+      selector:
+        time:
+    quiet_end:
+      name: Quiet hours end
+      description: End of quiet hours.
+      default: "07:00:00"
+      selector:
+        time:
+    wording:
+      name: Wording
+      description: Texts of the messages and the button.
+      collapsed: true
+      input:
+        title:
+          name: Title
+          description: Title of the messages.
+          default: Intercom
+          selector:
+            text:
+        message:
+          name: Message
+          description: Text of the ring message.
+          default: Someone is ringing downstairs.
+          selector:
+            text:
+        open_button:
+          name: Open button
+          description: Label of the button that opens the door.
+          default: Open
+          selector:
+            text:
+        opened_message:
+          name: Opened message
+          description: Text after the door was opened.
+          default: Door opened.
+          selector:
+            text:
+        unreachable_message:
+          name: Opener unreachable message
+          description: Text when Open is tapped and the door opener does not answer.
+          default: The door opener can't be reached right now.
+          selector:
+            text:
+        too_late_message:
+          name: Message after the window
+          description: Text when Open is tapped after the open window has passed.
+          default: That ring was a while ago, so the door stays closed.
+          selector:
+            text:
+mode: parallel
+max: 5
+max_exceeded: silent
+# One Open action per ring entity (`this` is not known yet when triggers attach).
+trigger_variables:
+  ring_entity: !input ring_entity
+  action_id: "CUEST_INTERCOM_OPEN_{{ ring_entity | replace('.', '_') }}"
+triggers:
+  - trigger: state
+    id: ring
+    entity_id: !input ring_entity
+    # `to: null` is any change of the state, not of its attributes.
+    to: ~
+    not_from:
+      - unavailable
+      - unknown
+  # The Open button of a ring message.
+  - trigger: event
+    id: tap
+    event_type: mobile_app_notification_action
+    event_data:
+      action: "{{ action_id }}"
+variables:
+  door_opener: !input door_opener
+  open_window: !input open_window
+  speakers: !input speakers
+  chime_url: !input chime_url
+  chime_volume: !input chime_volume
+  quiet_start: !input quiet_start
+  quiet_end: !input quiet_end
+  notify_devices: !input notify_devices
+  # Phones whose Companion app is set up and loaded. An old or removed phone
+  # has no notify service, and calling it would stop the run.
+  phones: >-
+    {% set ns = namespace(ok=[]) %}
+    {% for d in notify_devices %}
+      {% set e = device_attr(d, 'config_entry_id') or device_attr(d, 'primary_config_entry') %}
+      {% if e and d not in ns.ok and config_entry_attr(e, 'domain') == 'mobile_app'
+         and config_entry_attr(e, 'state').value == 'loaded' %}
+        {% set ns.ok = ns.ok + [d] %}
+      {% endif %}
+    {% endfor %}
+    {{ ns.ok }}
+  title: !input title
+  message: !input message
+  open_button: !input open_button
+  opened_message: !input opened_message
+  too_late_message: !input too_late_message
+  unreachable_message: !input unreachable_message
+actions:
+  - choose:
+      # A ring: tell everyone, with an Open button when there is an opener.
+      - conditions:
+          - condition: trigger
+            id: ring
+          - condition: template
+            value_template: >-
+              {% set s = trigger.to_state.state if trigger.to_state is not none else 'unavailable' %}
+              {{ s == 'on' if ring_entity.startswith('binary_sensor.')
+                 else s not in ['unavailable', 'unknown'] }}
+        sequence:
+          - variables:
+              quiet: >-
+                {% set n = now().strftime('%H:%M:%S') %}
+                {{ (quiet_start < quiet_end and quiet_start <= n < quiet_end)
+                   or (quiet_start > quiet_end and (n >= quiet_start or n < quiet_end)) }}
+              speakers_on: >-
+                {{ speakers | reject('is_state', ['off', 'standby', 'unavailable', 'unknown']) | list }}
+          - repeat:
+              for_each: "{{ phones }}"
+              sequence:
+                - if:
+                    - condition: template
+                      value_template: "{{ (door_opener | string | trim) != '' }}"
+                  then:
+                    - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+                      continue_on_error: true
+                      data:
+                        title: "{{ title }}"
+                        message: "{{ message }}"
+                        data:
+                          tag: cuest-intercom
+                          actions:
+                            - action: "{{ action_id }}"
+                              title: "{{ open_button }}"
+                              # iOS asks to unlock the phone first (Android ignores it).
+                              authenticationRequired: true
+                  else:
+                    - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+                      continue_on_error: true
+                      data:
+                        title: "{{ title }}"
+                        message: "{{ message }}"
+                        data:
+                          tag: cuest-intercom
+          - if:
+              - condition: template
+                value_template: >-
+                  {{ not quiet and (chime_url | string | trim) != '' and speakers_on | count > 0 }}
+            then:
+              - action: music_assistant.play_announcement
+                continue_on_error: true
+                target:
+                  entity_id: "{{ speakers_on }}"
+                data:
+                  url: "{{ chime_url | string | trim }}"
+                  use_pre_announce: false
+                  announce_volume: "{{ chime_volume | int(60) }}"
+          - action: logbook.log
+            continue_on_error: true
+            data:
+              name: "{{ title }}"
+              message: "{{ message }}"
+      # A tap on Open: only within the open window of the latest ring.
+      - conditions:
+          - condition: trigger
+            id: tap
+          - condition: template
+            value_template: "{{ (door_opener | string | trim) != '' }}"
+        sequence:
+          - variables:
+              in_time: >-
+                {% set ring = states[ring_entity] %}
+                {{ ring is not none
+                   and (now() - ring.last_changed).total_seconds() <= (open_window | float(3)) * 60 }}
+              # Home Assistant skips an unavailable opener without an error. A
+              # button is "unknown" until its first press, which is fine.
+              unreachable: "{{ is_state(door_opener, 'unavailable') }}"
+              text: >-
+                {% if unreachable %}{{ unreachable_message }}
+                {% elif in_time %}{{ opened_message }}
+                {% else %}{{ too_late_message }}{% endif %}
+          - if:
+              - condition: template
+                value_template: "{{ in_time and not unreachable }}"
+            then:
+              - choose:
+                  - conditions:
+                      - condition: template
+                        value_template: "{{ door_opener.startswith('lock.') }}"
+                    sequence:
+                      - action: lock.open
+                        data:
+                          entity_id: "{{ door_opener }}"
+                  - conditions:
+                      - condition: template
+                        value_template: "{{ door_opener.startswith('button.') }}"
+                    sequence:
+                      - action: button.press
+                        data:
+                          entity_id: "{{ door_opener }}"
+          - repeat:
+              for_each: "{{ phones }}"
+              sequence:
+                - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+                  continue_on_error: true
+                  data:
+                    title: "{{ title }}"
+                    message: "{{ text | trim }}"
+                    data:
+                      tag: cuest-intercom

@@ -61,3 +61,13 @@ async def test_failed_setup_leaves_no_fanfare_listener(hass: HomeAssistant) -> N
         assert not await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
     assert hass.bus.async_listeners().get("cuest_quest_done", 0) == before
+
+
+async def test_doorbell_served_without_auth(cuest, hass_client_no_auth) -> None:
+    from custom_components.cuest import DOORBELL_URL
+
+    assert DOORBELL_URL == "/cuest/doorbell.wav"
+    client = await hass_client_no_auth()
+    resp = await client.get("/cuest/doorbell.wav")
+    assert resp.status == 200
+    assert (await resp.read())[:4] == b"RIFF"

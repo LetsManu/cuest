@@ -563,3 +563,15 @@ def test_playlists_are_not_recorded():
     from custom_components.cuest.sensor import CuestBardSensor
 
     assert "playlists" in CuestBardSensor._unrecorded_attributes
+
+
+def test_doorbell_wav(tmp_path):
+    path = ROOT / "custom_components/cuest/frontend/doorbell.wav"
+    with wave.open(str(path)) as w:
+        assert (w.getnchannels(), w.getsampwidth(), w.getframerate()) == (1, 2, 22050)
+        assert 1.2 <= w.getnframes() / w.getframerate() <= 2.0
+    out = tmp_path / "d.wav"
+    subprocess.run(
+        [sys.executable, str(ROOT / "tools/make_doorbell.py"), str(out)], check=True
+    )
+    assert out.read_bytes() == path.read_bytes()  # deterministic, committed file is current

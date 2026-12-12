@@ -43,7 +43,8 @@ SHAME = re.compile(r"\b(overdue|late|failed|missed|penalty|broken|dead|offline|e
 EMOJI = regex.compile(r"\p{Extended_Pictographic}")
 ENTITY_ID = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
 # Notify without quiet hours: alarms must always sound; leaving home tells you as you leave.
-QUIET_EXEMPT = {"smoke_alarm.yaml", "leaving_home.yaml"}
+# front_door_lock: phones only, and a door that is not locked is always worth a message.
+QUIET_EXEMPT = {"smoke_alarm.yaml", "leaving_home.yaml", "front_door_lock.yaml"}
 # Cuest-only blueprints: they only finish quests, have no plain-HA part and no
 # cuest_sensor input (existing NFC automations must keep working).
 CUEST_ONLY = {"nfc_complete_quest.yaml", "button_complete_quest.yaml"}
@@ -490,6 +491,9 @@ TABLE_ORDER = [
     "leaving_home.yaml",
     "evening_wind_down.yaml",
     "smoke_alarm.yaml",
+    "doorbell_vibration.yaml",
+    "intercom_ring.yaml",
+    "front_door_lock.yaml",
     "device_care_digest.yaml",
     "daily_quest_nudge.yaml",
     "weekly_recap.yaml",
@@ -499,7 +503,7 @@ TABLE_ORDER = [
 
 
 def test_all_blueprints_are_there() -> None:
-    assert len(blueprint_files()) == 16
+    assert len(blueprint_files()) == 19
     assert sorted(TABLE_ORDER) == blueprint_files()
 
 

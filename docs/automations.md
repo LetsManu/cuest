@@ -926,6 +926,239 @@ clear_message: "{sensors}: kein Rauch mehr. Entwarnung."
 and_word: und
 ```
 
+## Doorbell (vibration sensor)
+
+[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FLetsManu%2Fcuest%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcuest%2Fdoorbell_vibration.yaml)
+
+Import URL:
+`https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/doorbell_vibration.yaml`
+
+Turns an old wired door gong into a smart doorbell. Stick a vibration sensor
+(for example an Aqara one) on the gong. When it rings:
+
+- your **Phones** get "Someone is at the door.";
+- the **Speakers** you pick that are on (playing or idle) play the chime;
+- the logbook gets a "Doorbell" entry.
+
+Speakers that are off, in standby or unavailable are skipped, and one speaker
+that does not answer never stops the others or the phone message. With no
+**Chime URL** or no speaker, only the phones and the logbook are used.
+
+**Quiet hours and nobody home.** In quiet hours (22:00 to 07:00) the speakers
+stay silent and the phones are still told. If you pick **People** and all of
+them are away, the speakers also stay silent and the phones get "Someone rang
+the doorbell while nobody was home." Leave **People** empty to always chime.
+
+**Door slam filter.** A slammed door shakes the gong too. Pick the **Door
+contacts** of the doors that can slam: if any of them changed (opened,
+closed, or went unavailable) in the **Door slam window** (10 seconds) before
+the vibration, or changes in the 10 seconds after it, nothing happens. This
+means the bell is announced 10 seconds after the vibration, when the window
+has passed. This wait also applies when you pick no door contacts: the chime
+then plays the same number of seconds after the ring. A change of a contact's
+attributes only (for example its battery level) does not count. Set the window
+to 0 to ring at once.
+
+**Cooldown.** After a ring, vibrations are ignored for **Cooldown** seconds
+(30), so a visitor who rings twice, or a gong that rings on, is announced once.
+
+**The chime URL.** Cuest serves a chime for this at `/cuest/doorbell.wav` on
+your Home Assistant, for example
+`http://homeassistant.local:8123/cuest/doorbell.wav`. Use the address your
+speakers can reach: a full URL with the host and port you use for Home
+Assistant (an IP address works if the name does not resolve on the speakers).
+It plays through Music Assistant (`music_assistant.play_announcement`) at
+**Chime volume** (60 %) without a pre-announce sound. Any other sound file
+that is reachable by URL works too. The chime needs Music Assistant: without
+it the speaker step fails and the run stops after the phones are told.
+
+**Sensitivity tip.** A sensitive vibration sensor also reacts to footsteps and
+traffic. Start with the sensitivity set to "low" (in Zigbee2MQTT, the sensor's
+**Sensitivity** setting), ring the bell, and raise it only if the ring
+does not show up. Zigbee2MQTT also holds the DJT11LM `vibration` sensor "on" for
+`vibration_timeout` (90 seconds by default). Set it to a few seconds, below
+**Cooldown**, or repeat rings and rings shortly after a door slam go unnoticed.
+
+**Never depends on Cuest.** It has no Cuest input and never adds a quest. It
+only tells you about the bell: it never opens or unlocks a door.
+
+| Input | What it does | Default |
+|---|---|---|
+| Vibration sensor | The binary sensor on the gong. | required |
+| Door contacts (optional) | Contact sensors of doors that can slam. | none |
+| Door slam window (seconds) | Door changes this close to the vibration cancel the ring (0 to 60). | 10 |
+| Cooldown (seconds) | Vibrations after a ring are ignored for this long (0 to 300). | 30 |
+| People (optional) | When all are away, speakers are silent and the away message is sent. | none |
+| Phones (optional) | Phones that get the message. | none |
+| Speakers (optional) | Players that play the chime. | none |
+| Chime URL (optional) | Full URL of the chime sound. | empty |
+| Chime volume | Volume of the chime in percent. | 60 |
+| Quiet hours start / end | The speakers stay silent in between. | 22:00 / 07:00 |
+| Wording | Title, message and message while away. | English texts |
+
+Example inputs in German (Wording section):
+
+```yaml
+bell_sensor: binary_sensor.gong_vibration
+door_contacts: [binary_sensor.haustuer]
+speakers: [media_player.kueche, media_player.wohnzimmer]
+chime_url: http://homeassistant.local:8123/cuest/doorbell.wav
+title: Türklingel
+message: Jemand ist an der Tür.
+away_message: Jemand hat geklingelt, während niemand zu Hause war.
+```
+
+## Intercom ring (Nuki Opener)
+
+[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FLetsManu%2Fcuest%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcuest%2Fintercom_ring.yaml)
+
+Import URL:
+`https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/intercom_ring.yaml`
+
+Reacts to the ring of a door intercom that a Nuki Opener listens to (through
+Nuki Hub and MQTT). When it rings:
+
+- your **Phones** get "Someone is ringing downstairs." with an **Open** button;
+- the **Speakers** you pick that are on (playing or idle) play the chime;
+- the logbook gets an "Intercom" entry.
+
+**The ring entity.** After pairing, Nuki Hub names the ring entity itself
+(look under the Opener's device in Home Assistant). Pick whichever of these it
+created: a binary sensor rings when it turns on, an event entity rings on every
+new event, and a sensor rings on every change to a real value. Going from or
+to unavailable or unknown never rings, and neither does a change of attributes
+only.
+
+**The Open button.** Pick the **Door opener**: a lock (the button calls
+`lock.open`) or a button entity (it calls `button.press`). Tapping Open opens
+the door only if the latest ring is at most **Open window** minutes old (3);
+you then get "Door opened." After that, the tap opens nothing and you get "That
+ring was a while ago, so the door stays closed." Leave **Door opener** empty to
+get the message without a button. If the opener is unavailable when you tap, nothing
+is opened and you get "The door opener can't be reached right now." (a button
+that has never been pressed shows as unknown and still works). On iPhone the
+Open button asks you to unlock the phone first. The blueprint never opens the
+door by itself, only when you tap Open.
+
+**One instance per ring entity.** The Open button's action id comes from the
+ring entity. Use one instance per ring entity and put all phones in it; two
+instances for the same ring would both react to one tap.
+
+**Quiet hours.** In quiet hours (22:00 to 07:00) the speakers stay silent and
+the phones are still told, with the Open button. There is no away rule: someone
+downstairs may be a delivery, so the phones always hear it.
+
+**The chime URL.** Works like the doorbell's: for example
+`http://homeassistant.local:8123/cuest/doorbell.wav`, played through Music
+Assistant at **Chime volume** (60 %). One speaker that does not answer never
+stops the others or the phones. Without Music Assistant the speaker step fails
+and the run stops after the phones are told.
+
+**Never depends on Cuest.** It has no Cuest input and never adds a quest.
+
+| Input | What it does | Default |
+|---|---|---|
+| Ring | Binary sensor, event or sensor of the intercom ring. | required |
+| Door opener (optional) | Lock or button that opens the door; empty = no Open button. | empty |
+| Open window (minutes) | How long after a ring Open still works (1 to 15). | 3 |
+| Phones (optional) | Phones that get the message with the Open button. | none |
+| Speakers (optional) | Players that play the chime. | none |
+| Chime URL (optional) | Full URL of the chime sound. | empty |
+| Chime volume | Volume of the chime in percent. | 60 |
+| Quiet hours start / end | The speakers stay silent in between. | 22:00 / 07:00 |
+| Wording | Title, message, Open button, and the messages after opening, when the opener is unreachable and after the window. | English texts |
+
+Example inputs in German (Wording section):
+
+```yaml
+ring_entity: binary_sensor.nuki_opener_ring_detection
+door_opener: lock.nuki_opener
+speakers: [media_player.kueche, media_player.wohnzimmer]
+chime_url: http://homeassistant.local:8123/cuest/doorbell.wav
+title: Gegensprechanlage
+message: Es klingelt unten.
+open_button: Öffnen
+opened_message: Tür geöffnet.
+unreachable_message: Der Türöffner ist gerade nicht erreichbar.
+too_late_message: Das Klingeln ist schon eine Weile her, die Tür bleibt zu.
+```
+
+## Front door lock (Nuki)
+
+[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FLetsManu%2Fcuest%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcuest%2Ffront_door_lock.yaml)
+
+Import URL:
+`https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/front_door_lock.yaml`
+
+Keeps an eye on the front door lock, for example a Nuki. Your **Phones** hear
+from it when:
+
+- it is the **Night check** time (23:00) and the door is not locked: "The front
+  door is not locked yet." with a **Lock** button;
+- everyone in **People** has been away for **Away for** (10 minutes) and the
+  door is not locked: "Everyone is out and the front door is not locked." with
+  a **Lock** button;
+- the lock reports that it is stuck: "The front door lock is stuck. Please have
+  a look." (no button).
+
+**Only a real "not locked".** The night and away messages come only when the
+lock says `unlocked`, `open`, `opening` or `unlocking`. A lock that is locked,
+locking, unavailable or unknown makes no message. Everyone away means: People
+is not empty and none of them is home. If they are all away already when the
+automation starts, the next time someone leaves and everyone is away again
+starts the wait.
+
+**The door contact.** Pick a **Door contact** (a binary sensor that is on while
+the door is open) and the night and away messages say "The front door is still
+open." without a button, because locking an open door does not help.
+
+**The Lock button.** Tapping Lock calls `lock.lock` on your lock and you get
+The tap works at any time of day, also hours after the message.
+
+- If the door contact says the door is open when you tap, nothing is locked and
+  you get "The front door is still open." That message has no Lock button, so
+  close the door and use the Nuki app.
+- If the lock is unavailable or unknown, nothing is locked and you get "The
+  front door lock can't be reached right now."
+- Otherwise it calls `lock.lock` and waits up to a minute for the lock to report
+  `locked` ("Front door locked.") or `jammed` ("The front door lock is stuck.
+  Please have a look."). If it reports neither in that time, you get "The lock
+  did not confirm. Please check the door."
+- A lock that is already locked is locked again and confirmed from its state.
+
+One instance per lock: the Lock button's action id comes from the lock, so put
+all phones in that one instance. The stuck alert ignores the door contact. The
+blueprint never locks the door by itself, only when you tap Lock.
+
+**Never depends on Cuest.** It has no Cuest input and never adds a quest.
+
+| Input | What it does | Default |
+|---|---|---|
+| Front door lock | The lock to watch. | required |
+| Door contact (optional) | Binary sensor that is on while the door is open. | empty |
+| People (optional) | Persons for the "everyone is away" message. | none |
+| Away for | How long everyone must be away. | 10 minutes |
+| Night check | Time of the daily check. | 23:00 |
+| Phones (optional) | Phones that get the messages. | none |
+| Wording | Title, the night, away, open and stuck messages, the Lock button, and the locked, unreachable and not-confirmed messages. | English texts |
+
+Example inputs in German (Wording section):
+
+```yaml
+lock: lock.nuki_haustuer
+door_contact: binary_sensor.haustuer_kontakt
+persons: [person.ada, person.ben]
+title: Haustür
+night_message: Die Haustür ist noch nicht abgesperrt.
+away_message: Alle sind weg und die Haustür ist nicht abgesperrt.
+open_message: Die Haustür steht noch offen.
+jammed_message: Das Schloss der Haustür klemmt. Bitte nachsehen.
+unreachable_message: Das Schloss der Haustür ist gerade nicht erreichbar.
+unconfirmed_message: Das Schloss hat nicht bestätigt. Bitte die Tür prüfen.
+lock_button: Absperren
+locked_message: Haustür abgesperrt.
+```
+
 ## Device care: daily digest
 
 [![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FLetsManu%2Fcuest%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcuest%2Fdevice_care_digest.yaml)

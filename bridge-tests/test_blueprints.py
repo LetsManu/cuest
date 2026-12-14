@@ -215,12 +215,25 @@ PHONES_TEMPLATE = """
 {% for d in notify_devices %}
   {% set e = device_attr(d, 'config_entry_id') or device_attr(d, 'primary_config_entry') %}
   {% if e and d not in ns.ok and config_entry_attr(e, 'domain') == 'mobile_app'
-     and config_entry_attr(e, 'state').value == 'loaded' %}
+     and config_entry_attr(e, 'state').value | default(config_entry_attr(e, 'state')) == 'loaded' %}
     {% set ns.ok = ns.ok + [d] %}
   {% endif %}
 {% endfor %}
 {{ ns.ok }}
 """
+
+
+@pytest.mark.parametrize("state", ["enum", "text"])
+async def test_phone_filter_reads_entry_state_as_enum_or_text(hass, state: str) -> None:
+    # HA 2026.12 hands config_entry_attr(e, 'state') to templates as plain text,
+    # older versions as a ConfigEntryState: the filter must accept both.
+    from homeassistant.config_entries import ConfigEntryState
+    from homeassistant.helpers.template import Template
+
+    value = ConfigEntryState.LOADED if state == "enum" else "loaded"
+    check = "{{ s.value | default(s) == 'loaded' }}"
+    assert Template(check, hass).async_render({"s": value}) is True
+    assert Template(check, hass).async_render({"s": "not_loaded"}) is False
 
 
 def _norm(text: Any) -> str:

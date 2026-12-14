@@ -114,7 +114,7 @@ variables:
     {% for d in notify_devices %}
       {% set e = device_attr(d, 'config_entry_id') or device_attr(d, 'primary_config_entry') %}
       {% if e and d not in ns.ok and config_entry_attr(e, 'domain') == 'mobile_app'
-         and config_entry_attr(e, 'state').value == 'loaded' %}
+         and config_entry_attr(e, 'state').value | default(config_entry_attr(e, 'state')) == 'loaded' %}
         {% set ns.ok = ns.ok + [d] %}
       {% endif %}
     {% endfor %}

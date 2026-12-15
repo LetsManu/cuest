@@ -94,6 +94,16 @@ blueprint:
       default: "07:00:00"
       selector:
         time:
+    ring_stamp:
+      name: Ring stamp (optional)
+      description: >
+        A date-and-time helper set to now on every real ring, for dashboards.
+        Empty = none.
+      default: ""
+      selector:
+        entity:
+          filter:
+            - domain: input_datetime
     wording:
       name: Wording
       description: Texts of the messages and the button.
@@ -166,6 +176,7 @@ variables:
   quiet_start: !input quiet_start
   quiet_end: !input quiet_end
   notify_devices: !input notify_devices
+  ring_stamp: !input ring_stamp
   # Phones whose Companion app is set up and loaded. An old or removed phone
   # has no notify service, and calling it would stop the run.
   phones: >-
@@ -203,6 +214,15 @@ actions:
                    or (quiet_start > quiet_end and (n >= quiet_start or n < quiet_end)) }}
               speakers_on: >-
                 {{ speakers | reject('is_state', ['off', 'standby', 'unavailable', 'unknown']) | list }}
+          - if:
+              - condition: template
+                value_template: "{{ (ring_stamp | string | trim) != '' }}"
+            then:
+              - action: input_datetime.set_datetime
+                continue_on_error: true
+                data:
+                  entity_id: "{{ ring_stamp }}"
+                  timestamp: "{{ now().timestamp() }}"
           - repeat:
               for_each: "{{ phones }}"
               sequence:

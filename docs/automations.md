@@ -994,6 +994,7 @@ only tells you about the bell: it never opens or unlocks a door.
 | Chime URL (optional) | Full URL of the chime sound. | empty |
 | Chime volume | Volume of the chime in percent. | 60 |
 | Quiet hours start / end | The speakers stay silent in between. | 22:00 / 07:00 |
+| Ring stamp (optional) | Date-and-time helper set to now on every real ring, e.g. for a "rang 5 min ago" tile. | empty |
 | Wording | Title, message and message while away. | English texts |
 
 Example inputs in German (Wording section):
@@ -1066,6 +1067,7 @@ and the run stops after the phones are told.
 | Chime URL (optional) | Full URL of the chime sound. | empty |
 | Chime volume | Volume of the chime in percent. | 60 |
 | Quiet hours start / end | The speakers stay silent in between. | 22:00 / 07:00 |
+| Ring stamp (optional) | Date-and-time helper set to now on every real ring, e.g. for a "rang 5 min ago" tile. | empty |
 | Wording | Title, message, Open button, and the messages after opening, when the opener is unreachable and after the window. | English texts |
 
 Example inputs in German (Wording section):

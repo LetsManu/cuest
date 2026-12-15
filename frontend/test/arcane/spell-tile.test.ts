@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { expectClean, fakeHass, mount, st, text } from './fake-hass';
 import { CuestSpellTile } from '../../src/arcane/spell-tile';
 import '../../src/arcane/spell-tile';
+import { setArcaneLanguage } from '../../src/arcane/copy';
 
 const TAG = 'cuest-spell-tile';
 const root = (el: HTMLElement) => el.shadowRoot!;
@@ -590,5 +591,142 @@ describe('spell tile glow without an entity', () => {
     el.hass = h('on');
     await done(el);
     expect(tile(el).classList.contains('glowing')).toBe(true);
+  });
+});
+
+describe('lock tiles', () => {
+  const lock = (state: string) => one('lock.front', st(state, { friendly_name: 'Front door' }));
+
+  it('unlocked: Unlocked, lit, a tap locks', async () => {
+    const h = lock('unlocked');
+    const el = await mount(TAG, { entity: 'lock.front', variant: 'wide' }, h);
+    expect(text(el)).toContain('Unlocked');
+    expect(tile(el).classList.contains('lit')).toBe(true);
+    tile(el).click();
+    expect(h.callService).toHaveBeenCalledWith('lock', 'lock', { entity_id: 'lock.front' });
+    expectClean(el);
+  });
+
+  it('open: Open, a tap locks', async () => {
+    const h = lock('open');
+    const el = await mount(TAG, { entity: 'lock.front', variant: 'wide' }, h);
+    expect(text(el)).toContain('Open');
+    tile(el).click();
+    expect(h.callService).toHaveBeenCalledWith('lock', 'lock', { entity_id: 'lock.front' });
+  });
+
+  it('locked: a short tap only shows the hint; a 1000 ms hold unlocks, 999 ms does nothing', async () => {
+    const h = lock('locked');
+    const el = await mount(TAG, { entity: 'lock.front', variant: 'wide' }, h);
+    expect(text(el)).toContain('Locked');
+    expect(tile(el).classList.contains('lit')).toBe(false);
+    press(tile(el));
+    vi.advanceTimersByTime(999);
+    release(tile(el));
+    tile(el).click();
+    await done(el);
+    expect(h.callService).not.toHaveBeenCalled();
+    expect(text(el)).toContain('Hold to unlock');
+    vi.advanceTimersByTime(3000);
+    await done(el);
+    expect(text(el)).not.toContain('Hold to unlock');
+    press(tile(el));
+    vi.advanceTimersByTime(1000);
+    release(tile(el));
+    tile(el).click();
+    expect(h.callService).toHaveBeenCalledTimes(1);
+    expect(h.callService).toHaveBeenCalledWith('lock', 'unlock', { entity_id: 'lock.front' });
+  });
+
+  it.each(['locking', 'unlocking', 'opening'])('%s: in-between word, a tap or hold calls nothing', async (state) => {
+    const h = lock(state);
+    const el = await mount(TAG, { entity: 'lock.front', variant: 'wide' }, h);
+    expect(text(el)).toMatch(/…/);
+    tile(el).click();
+    press(tile(el));
+    vi.advanceTimersByTime(1500);
+    release(tile(el));
+    tile(el).click();
+    expect(h.callService).not.toHaveBeenCalled();
+  });
+
+  it.each(['jammed', 'unavailable', 'unknown'])('%s: a tap opens more-info and calls nothing', async (state) => {
+    const h = lock(state);
+    const el = await mount(TAG, { entity: 'lock.front', variant: 'wide' }, h);
+    if (state === 'jammed') expect(text(el)).toContain('Stuck');
+    const seen: string[] = [];
+    document.body.addEventListener('hass-more-info', (e) => seen.push((e as CustomEvent).detail.entityId));
+    tile(el).click();
+    expect(seen).toEqual(['lock.front']);
+    expect(h.callService).not.toHaveBeenCalled();
+  });
+
+  it('German words', async () => {
+    const h = fakeHass({ states: { 'lock.front': st('locked') }, language: 'de' });
+    const el = await mount(TAG, { entity: 'lock.front', variant: 'wide' }, h);
+    expect(text(el)).toContain('Abgesperrt');
+    setArcaneLanguage('en');
+  });
+});
+
+describe('hold_to_run', () => {
+  const cfg = {
+    entity: 'lock.opener',
+    variant: 'wide',
+    tap_action: { action: 'call-service', service: 'lock.open', data: { entity_id: 'lock.opener' } },
+    hold_to_run: true,
+    state_text: 'Hold to open',
+  };
+  const opener = () => one('lock.opener', st('locked', { friendly_name: 'Gate' }));
+
+  it('a short tap shows the hint and runs nothing; 1000 ms runs once, the click after it does not run again', async () => {
+    const h = opener();
+    const el = await mount(TAG, cfg, h);
+    tile(el).click();
+    await done(el);
+    expect(h.callService).not.toHaveBeenCalled();
+    expect(text(el)).toContain('Hold to open');
+    press(tile(el));
+    vi.advanceTimersByTime(999);
+    expect(h.callService).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(h.callService).toHaveBeenCalledWith('lock', 'open', { entity_id: 'lock.opener' });
+    release(tile(el));
+    tile(el).click();
+    expect(h.callService).toHaveBeenCalledTimes(1);
+  });
+
+  it('the default hint when there is no state_text', async () => {
+    const h = opener();
+    const { state_text: _, ...rest } = cfg;
+    const el = await mount(TAG, rest, h);
+    tile(el).click();
+    await done(el);
+    expect(text(el)).toContain('Hold to run');
+  });
+
+  it('arming while held; leaving mid-hold cancels and clears it', async () => {
+    const h = opener();
+    const el = await mount(TAG, cfg, h);
+    press(tile(el));
+    await done(el);
+    expect(tile(el).classList.contains('arming')).toBe(true);
+    vi.advanceTimersByTime(500);
+    tile(el).dispatchEvent(new Event('pointerleave'));
+    await done(el);
+    expect(tile(el).classList.contains('arming')).toBe(false);
+    vi.advanceTimersByTime(2000);
+    expect(h.callService).not.toHaveBeenCalled();
+  });
+
+  it('arming fill respects reduced motion', () => {
+    expect(css()).toMatch(/\.tile\.arming/);
+    expect(css()).toMatch(/prefers-reduced-motion[^\n]*\.tile\.arming::after\{transition:none\}/);
+  });
+
+  it('rejects hold_to_run that is not true or false', () => {
+    const mk = (c: unknown) => () => (document.createElement(TAG) as unknown as CuestSpellTile).setConfig(c);
+    expect(mk({ ...cfg, hold_to_run: 'yes' })).toThrow(/hold_to_run/);
+    expect(mk({ ...cfg, hold_to_run: false })).not.toThrow();
   });
 });

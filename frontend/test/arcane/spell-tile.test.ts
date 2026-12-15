@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { expectClean, fakeHass, mount, st, text } from './fake-hass';
-import { CuestSpellTile } from '../../src/arcane/spell-tile';
+import { CuestSpellTile, agoParts } from '../../src/arcane/spell-tile';
 import '../../src/arcane/spell-tile';
+import { setArcaneLanguage } from '../../src/arcane/copy';
 
 const TAG = 'cuest-spell-tile';
 const root = (el: HTMLElement) => el.shadowRoot!;
@@ -273,6 +274,11 @@ describe('hold', () => {
     vi.advanceTimersByTime(600);
     tile(el).dispatchEvent(new Event('pointerleave'));
     expect(seen).toEqual(['light.a']);
+    // A click right after (touch fires pointerleave before click) still belongs to the hold.
+    tile(el).click();
+    expect(h.callService).not.toHaveBeenCalled();
+    // A later click is a new tap.
+    vi.advanceTimersByTime(500);
     tile(el).click();
     expect(h.callService).toHaveBeenCalledTimes(1);
   });
@@ -590,5 +596,251 @@ describe('spell tile glow without an entity', () => {
     el.hass = h('on');
     await done(el);
     expect(tile(el).classList.contains('glowing')).toBe(true);
+  });
+});
+
+describe('lock tiles', () => {
+  const lock = (state: string) => one('lock.front', st(state, { friendly_name: 'Front door' }));
+
+  it('unlocked: Unlocked, lit, a tap locks', async () => {
+    const h = lock('unlocked');
+    const el = await mount(TAG, { entity: 'lock.front', variant: 'wide' }, h);
+    expect(text(el)).toContain('Unlocked');
+    expect(tile(el).classList.contains('lit')).toBe(true);
+    tile(el).click();
+    expect(h.callService).toHaveBeenCalledWith('lock', 'lock', { entity_id: 'lock.front' });
+    expectClean(el);
+  });
+
+  it('open: Open, a tap locks', async () => {
+    const h = lock('open');
+    const el = await mount(TAG, { entity: 'lock.front', variant: 'wide' }, h);
+    expect(text(el)).toContain('Open');
+    tile(el).click();
+    expect(h.callService).toHaveBeenCalledWith('lock', 'lock', { entity_id: 'lock.front' });
+  });
+
+  it('locked: a short tap only shows the hint; a 1000 ms hold unlocks, 999 ms does nothing', async () => {
+    const h = lock('locked');
+    const el = await mount(TAG, { entity: 'lock.front', variant: 'wide' }, h);
+    expect(text(el)).toContain('Locked');
+    expect(tile(el).classList.contains('lit')).toBe(false);
+    press(tile(el));
+    vi.advanceTimersByTime(999);
+    release(tile(el));
+    tile(el).click();
+    await done(el);
+    expect(h.callService).not.toHaveBeenCalled();
+    expect(text(el)).toContain('Hold to unlock');
+    vi.advanceTimersByTime(3000);
+    await done(el);
+    expect(text(el)).not.toContain('Hold to unlock');
+    press(tile(el));
+    vi.advanceTimersByTime(1000);
+    release(tile(el));
+    tile(el).click();
+    expect(h.callService).toHaveBeenCalledTimes(1);
+    expect(h.callService).toHaveBeenCalledWith('lock', 'unlock', { entity_id: 'lock.front' });
+  });
+
+  it.each(['locking', 'unlocking', 'opening'])('%s: in-between word, a tap or hold calls nothing', async (state) => {
+    const h = lock(state);
+    const el = await mount(TAG, { entity: 'lock.front', variant: 'wide' }, h);
+    expect(text(el)).toMatch(/…/);
+    tile(el).click();
+    press(tile(el));
+    vi.advanceTimersByTime(1500);
+    release(tile(el));
+    tile(el).click();
+    expect(h.callService).not.toHaveBeenCalled();
+  });
+
+  it.each(['jammed', 'unavailable', 'unknown'])('%s: a tap opens more-info and calls nothing', async (state) => {
+    const h = lock(state);
+    const el = await mount(TAG, { entity: 'lock.front', variant: 'wide' }, h);
+    if (state === 'jammed') expect(text(el)).toContain('Stuck');
+    const seen: string[] = [];
+    document.body.addEventListener('hass-more-info', (e) => seen.push((e as CustomEvent).detail.entityId));
+    tile(el).click();
+    expect(seen).toEqual(['lock.front']);
+    expect(h.callService).not.toHaveBeenCalled();
+  });
+
+  it('German words', async () => {
+    const h = fakeHass({ states: { 'lock.front': st('locked') }, language: 'de' });
+    const el = await mount(TAG, { entity: 'lock.front', variant: 'wide' }, h);
+    expect(text(el)).toContain('Abgesperrt');
+    setArcaneLanguage('en');
+  });
+});
+
+describe('hold_to_run', () => {
+  const cfg = {
+    entity: 'lock.opener',
+    variant: 'wide',
+    tap_action: { action: 'call-service', service: 'lock.open', data: { entity_id: 'lock.opener' } },
+    hold_to_run: true,
+    state_text: 'Hold to open',
+  };
+  const opener = () => one('lock.opener', st('locked', { friendly_name: 'Gate' }));
+
+  it('a short tap shows the hint and runs nothing; 1000 ms runs once, the click after it does not run again', async () => {
+    const h = opener();
+    const el = await mount(TAG, cfg, h);
+    tile(el).click();
+    await done(el);
+    expect(h.callService).not.toHaveBeenCalled();
+    expect(text(el)).toContain('Hold to open');
+    press(tile(el));
+    vi.advanceTimersByTime(999);
+    expect(h.callService).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(h.callService).toHaveBeenCalledWith('lock', 'open', { entity_id: 'lock.opener' });
+    release(tile(el));
+    tile(el).click();
+    expect(h.callService).toHaveBeenCalledTimes(1);
+  });
+
+  it('the default hint when there is no state_text', async () => {
+    const h = opener();
+    const { state_text: _, ...rest } = cfg;
+    const el = await mount(TAG, rest, h);
+    tile(el).click();
+    await done(el);
+    expect(text(el)).toContain('Hold to run');
+  });
+
+  it('arming while held; leaving mid-hold cancels and clears it', async () => {
+    const h = opener();
+    const el = await mount(TAG, cfg, h);
+    press(tile(el));
+    await done(el);
+    expect(tile(el).classList.contains('arming')).toBe(true);
+    vi.advanceTimersByTime(500);
+    tile(el).dispatchEvent(new Event('pointerleave'));
+    await done(el);
+    expect(tile(el).classList.contains('arming')).toBe(false);
+    vi.advanceTimersByTime(2000);
+    expect(h.callService).not.toHaveBeenCalled();
+  });
+
+  it('arming fill respects reduced motion', () => {
+    expect(css()).toMatch(/\.tile\.arming/);
+    expect(css()).toMatch(/prefers-reduced-motion[^\n]*\.tile\.arming::after\{transition:none\}/);
+  });
+
+  it('rejects hold_to_run that is not true or false', () => {
+    const mk = (c: unknown) => () => (document.createElement(TAG) as unknown as CuestSpellTile).setConfig(c);
+    expect(mk({ ...cfg, hold_to_run: 'yes' })).toThrow(/hold_to_run/);
+    expect(mk({ ...cfg, hold_to_run: false })).not.toThrow();
+  });
+});
+
+describe('time tiles', () => {
+  const NOW = Date.parse('2026-12-15T18:00:00Z');
+  const stamp = (msAgo: number) =>
+    st('2026-12-15 18:55:00', { has_date: true, has_time: true, timestamp: (NOW - msAgo) / 1000, friendly_name: 'Bell' });
+
+  beforeEach(() => vi.setSystemTime(NOW));
+
+  it('input_datetime reads 5 min ago and moves on after a minute; never lit; tap opens more-info', async () => {
+    const h = one('input_datetime.bell', stamp(5 * 60_000));
+    const el = await mount(TAG, { entity: 'input_datetime.bell', variant: 'wide' }, h);
+    expect(text(el)).toContain('5 min ago');
+    expect(tile(el).classList.contains('lit')).toBe(false);
+    vi.advanceTimersByTime(60_000);
+    await done(el);
+    expect(text(el)).toContain('6 min ago');
+    const seen: string[] = [];
+    document.body.addEventListener('hass-more-info', (e) => seen.push((e as CustomEvent).detail.entityId));
+    tile(el).click();
+    expect(seen).toEqual(['input_datetime.bell']);
+    expectClean(el);
+  });
+
+  it('a timestamp sensor reads 2 h ago', async () => {
+    const iso = new Date(NOW - 2 * 3600_000 - 60_000).toISOString();
+    const el = await mount(TAG, { entity: 'sensor.last', variant: 'wide' }, one('sensor.last', st(iso, { device_class: 'timestamp' })));
+    expect(text(el)).toContain('2 h ago');
+  });
+
+  it('unknown reads never; a date-only helper and a junk sensor read a dash', async () => {
+    const a = await mount(TAG, { entity: 'input_datetime.bell', variant: 'wide' }, one('input_datetime.bell', st('unknown', { has_date: true, has_time: true })));
+    expect(text(a)).toContain('never');
+    const b = await mount(TAG, { entity: 'input_datetime.day', variant: 'wide' }, one('input_datetime.day', st('2026-12-15', { has_date: true, has_time: false, timestamp: NOW / 1000 })));
+    expect(text(b)).not.toMatch(/ago|never/);
+    const c = await mount(TAG, { entity: 'sensor.last', variant: 'wide' }, one('sensor.last', st('soon', { device_class: 'timestamp' })));
+    expect(text(c)).toContain('—');
+    expectClean(c);
+  });
+
+  it('a stamp in the future reads just now', async () => {
+    const el = await mount(TAG, { entity: 'input_datetime.bell', variant: 'wide' }, one('input_datetime.bell', stamp(-3 * 60_000)));
+    expect(text(el)).toContain('just now');
+  });
+
+  it('German', async () => {
+    const el = await mount(TAG, { entity: 'input_datetime.bell', variant: 'wide' }, fakeHass({ states: { 'input_datetime.bell': stamp(3 * 3600_000) }, language: 'de' }));
+    expect(text(el)).toContain('vor 3 Std.');
+    setArcaneLanguage('en');
+  });
+
+  it('agoParts boundaries', () => {
+    const s = 1000;
+    const m = 60 * s;
+    const hr = 60 * m;
+    expect(agoParts(-5 * m)).toEqual({ key: 'now' });
+    expect(agoParts(59 * s)).toEqual({ key: 'now' });
+    expect(agoParts(60 * s)).toEqual({ key: 'min', n: 1 });
+    expect(agoParts(59 * m + 59 * s)).toEqual({ key: 'min', n: 59 });
+    expect(agoParts(60 * m)).toEqual({ key: 'hour', n: 1 });
+    expect(agoParts(23 * hr + 59 * m)).toEqual({ key: 'hour', n: 23 });
+    expect(agoParts(24 * hr)).toEqual({ key: 'day1' });
+    expect(agoParts(48 * hr)).toEqual({ key: 'day', n: 2 });
+  });
+
+  it('the minute timer stops when the tile is removed', async () => {
+    const el = await mount(TAG, { entity: 'input_datetime.bell', variant: 'wide' }, one('input_datetime.bell', stamp(60_000)));
+    expect(vi.getTimerCount()).toBe(1);
+    el.remove();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('review fixes', () => {
+  const NOW = Date.parse('2026-12-15T18:00:00Z');
+  beforeEach(() => vi.setSystemTime(NOW));
+
+  it('a time tile keeps counting after it is removed and added back', async () => {
+    const h = one('input_datetime.bell', st('x', { has_date: true, has_time: true, timestamp: (NOW - 5 * 60_000) / 1000 }));
+    const el = await mount(TAG, { entity: 'input_datetime.bell', variant: 'wide' }, h);
+    el.remove();
+    document.body.appendChild(el);
+    vi.advanceTimersByTime(60_000);
+    await done(el);
+    expect(text(el)).toContain('6 min ago');
+  });
+
+  it.each([0, -3600, 946684799])('a helper at %s (before 2000, never set) reads never', async (ts) => {
+    const h = one('input_datetime.bell', st('1970-01-01 00:00:00', { has_date: true, has_time: true, timestamp: ts }));
+    const el = await mount(TAG, { entity: 'input_datetime.bell', variant: 'wide' }, h);
+    expect(text(el)).toContain('never');
+  });
+
+  it('touch: the click after a long unlock hold does not lock again', async () => {
+    const h = one('lock.front', st('locked'));
+    const el = await mount(TAG, { entity: 'lock.front', variant: 'wide' }, h);
+    press(tile(el));
+    vi.advanceTimersByTime(1000);
+    await flush();
+    expect(h.callService).toHaveBeenCalledWith('lock', 'unlock', { entity_id: 'lock.front' });
+    (el as unknown as { hass: unknown }).hass = one('lock.front', st('unlocked'));
+    await done(el);
+    vi.advanceTimersByTime(1500);
+    release(tile(el));
+    tile(el).dispatchEvent(new Event('pointerleave'));
+    tile(el).click();
+    const calls = [...(h.callService as ReturnType<typeof vi.fn>).mock.calls, ...((el as unknown as { hass: { callService: ReturnType<typeof vi.fn> } }).hass.callService.mock.calls)];
+    expect(calls).toEqual([['lock', 'unlock', { entity_id: 'lock.front' }]]);
   });
 });

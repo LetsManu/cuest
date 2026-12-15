@@ -854,3 +854,79 @@ async def test_intercom_open_button_asks_to_unlock_the_phone(blueprints, freezer
     phone, announce, logbook, _ = await _intercom(hass, freezer)
     await _press(hass)
     assert phone[0].data["data"]["actions"][0]["authenticationRequired"] is True
+
+
+# --- ring stamps ------------------------------------------------------------
+
+STAMP = "input_datetime.cuest_klingel"
+
+
+def _stamps(hass):
+    return async_mock_service(hass, "input_datetime", "set_datetime")
+
+
+def _assert_stamped_now(calls) -> None:
+    from homeassistant.util import dt as dt_util
+
+    assert len(calls) == 1
+    assert calls[0].data["entity_id"] == STAMP
+    assert abs(float(calls[0].data["timestamp"]) - dt_util.utcnow().timestamp()) <= 1
+
+
+async def test_doorbell_ring_sets_the_stamp(blueprints, freezer) -> None:
+    hass = blueprints
+    stamps = _stamps(hass)
+    phone, _, _ = await _doorbell(hass, freezer, ring_stamp=STAMP)
+    await _ring(hass)
+    await at(hass, freezer, "2026-12-12 15:00:10")
+    assert len(phone) == 1
+    _assert_stamped_now(stamps)
+
+
+async def test_doorbell_slam_does_not_set_the_stamp(blueprints, freezer) -> None:
+    hass = blueprints
+    stamps = _stamps(hass)
+    await _doorbell(hass, freezer, doors=[DOOR], ring_stamp=STAMP)
+    hass.states.async_set(DOOR, "on")
+    await at(hass, freezer, "2026-12-12 15:00:05")
+    await _ring(hass)
+    await at(hass, freezer, "2026-12-12 15:00:25")
+    assert stamps == []
+
+
+async def test_doorbell_without_a_stamp_sets_none(blueprints, freezer) -> None:
+    hass = blueprints
+    stamps = _stamps(hass)
+    phone, _, _ = await _doorbell(hass, freezer)
+    await _ring(hass)
+    await at(hass, freezer, "2026-12-12 15:00:10")
+    assert len(phone) == 1 and stamps == []
+
+
+async def test_intercom_ring_sets_the_stamp(blueprints, freezer) -> None:
+    hass = blueprints
+    stamps = _stamps(hass)
+    phone, _, _, _ = await _intercom(hass, freezer, ring_stamp=STAMP)
+    await _press(hass)
+    assert len(phone) == 1
+    _assert_stamped_now(stamps)
+
+
+async def test_intercom_tap_and_ring_end_do_not_set_the_stamp(blueprints, freezer) -> None:
+    hass = blueprints
+    stamps = _stamps(hass)
+    phone, _, _, opened = await _intercom(hass, freezer, ring_stamp=STAMP)
+    await _press(hass)
+    await _press(hass, state="off")
+    await at(hass, freezer, "2026-12-12 15:01:00")
+    await tap_action(hass, phone[0], "Open")
+    assert len(opened["lock"]) == 1
+    assert len(stamps) == 1
+
+
+async def test_intercom_without_a_stamp_sets_none(blueprints, freezer) -> None:
+    hass = blueprints
+    stamps = _stamps(hass)
+    phone, _, _, _ = await _intercom(hass, freezer)
+    await _press(hass)
+    assert len(phone) == 1 and stamps == []

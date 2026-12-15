@@ -274,6 +274,11 @@ describe('hold', () => {
     vi.advanceTimersByTime(600);
     tile(el).dispatchEvent(new Event('pointerleave'));
     expect(seen).toEqual(['light.a']);
+    // A click right after (touch fires pointerleave before click) still belongs to the hold.
+    tile(el).click();
+    expect(h.callService).not.toHaveBeenCalled();
+    // A later click is a new tap.
+    vi.advanceTimersByTime(500);
     tile(el).click();
     expect(h.callService).toHaveBeenCalledTimes(1);
   });
@@ -799,5 +804,43 @@ describe('time tiles', () => {
     expect(vi.getTimerCount()).toBe(1);
     el.remove();
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('review fixes', () => {
+  const NOW = Date.parse('2026-12-15T18:00:00Z');
+  beforeEach(() => vi.setSystemTime(NOW));
+
+  it('a time tile keeps counting after it is removed and added back', async () => {
+    const h = one('input_datetime.bell', st('x', { has_date: true, has_time: true, timestamp: (NOW - 5 * 60_000) / 1000 }));
+    const el = await mount(TAG, { entity: 'input_datetime.bell', variant: 'wide' }, h);
+    el.remove();
+    document.body.appendChild(el);
+    vi.advanceTimersByTime(60_000);
+    await done(el);
+    expect(text(el)).toContain('6 min ago');
+  });
+
+  it.each([0, -3600, 946684799])('a helper at %s (before 2000, never set) reads never', async (ts) => {
+    const h = one('input_datetime.bell', st('1970-01-01 00:00:00', { has_date: true, has_time: true, timestamp: ts }));
+    const el = await mount(TAG, { entity: 'input_datetime.bell', variant: 'wide' }, h);
+    expect(text(el)).toContain('never');
+  });
+
+  it('touch: the click after a long unlock hold does not lock again', async () => {
+    const h = one('lock.front', st('locked'));
+    const el = await mount(TAG, { entity: 'lock.front', variant: 'wide' }, h);
+    press(tile(el));
+    vi.advanceTimersByTime(1000);
+    await flush();
+    expect(h.callService).toHaveBeenCalledWith('lock', 'unlock', { entity_id: 'lock.front' });
+    (el as unknown as { hass: unknown }).hass = one('lock.front', st('unlocked'));
+    await done(el);
+    vi.advanceTimersByTime(1500);
+    release(tile(el));
+    tile(el).dispatchEvent(new Event('pointerleave'));
+    tile(el).click();
+    const calls = [...(h.callService as ReturnType<typeof vi.fn>).mock.calls, ...((el as unknown as { hass: { callService: ReturnType<typeof vi.fn> } }).hass.callService.mock.calls)];
+    expect(calls).toEqual([['lock', 'unlock', { entity_id: 'lock.front' }]]);
   });
 });

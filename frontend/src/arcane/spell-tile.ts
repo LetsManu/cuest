@@ -16,6 +16,10 @@ const HOLD_MS = 500;
 const RUN_HOLD_MS = 1000;
 const HINT_MS = 3000;
 const MINUTE = 60_000;
+/** A click this soon after a hold ended belongs to that hold (touch fires pointerleave before click). */
+const CLICK_GRACE_MS = 400;
+/** A helper set before this was never set by a ring (a new date-time helper starts at midnight or 1970). */
+const NEVER_BEFORE = Date.UTC(2000, 0, 1);
 
 export interface Ago {
   key: 'now' | 'min' | 'hour' | 'day' | 'day1';
@@ -169,6 +173,7 @@ export class CuestSpellTile extends ArcaneCard<TileConfig> {
   private _busy = false;
   private _note = false;
   private _held = false;
+  private _heldUntil = 0;
   private _holdTimer?: ReturnType<typeof setTimeout>;
   private _arming = false;
   private _hint = false;
@@ -273,6 +278,12 @@ export class CuestSpellTile extends ArcaneCard<TileConfig> {
     }
   }
 
+  connectedCallback(): void {
+    super.connectedCallback();
+    // Back on screen (e.g. after a view switch): render, which restarts the minute ticker of a time tile.
+    this.requestUpdate();
+  }
+
   protected updated(changed: Map<PropertyKey, unknown>): void {
     super.updated(changed);
     // A time tile re-reads "how long ago" every minute while it is on screen.
@@ -348,8 +359,9 @@ export class CuestSpellTile extends ArcaneCard<TileConfig> {
   }
 
   private tap(): void {
-    if (this._held) {
+    if (this._held || Date.now() < this._heldUntil) {
       this._held = false;
+      this._heldUntil = 0;
       return;
     }
     const h = this._hass;
@@ -443,6 +455,7 @@ export class CuestSpellTile extends ArcaneCard<TileConfig> {
 
   private cancel(): void {
     this.stopHold();
+    if (this._held) this._heldUntil = Date.now() + CLICK_GRACE_MS;
     this._held = false;
   }
 
@@ -454,7 +467,7 @@ export class CuestSpellTile extends ArcaneCard<TileConfig> {
     if (d === 'scene' || d === 'button') return { pre: d === 'button' ? C.spellPress : C.spellRun, post: '' };
     const t = timeOf(cfg.entity, s);
     if (t !== null) {
-      if (s.state === 'unknown') return { pre: C.spellAgo.never, post: '' };
+      if (s.state === 'unknown' || t < NEVER_BEFORE) return { pre: C.spellAgo.never, post: '' };
       if (Number.isNaN(t)) return { pre: '—', post: '' };
       const a = agoParts(Date.now() - t);
       return a.n === undefined ? { pre: C.spellAgo[a.key], post: '' } : withN(C.spellAgo[a.key], a.n);

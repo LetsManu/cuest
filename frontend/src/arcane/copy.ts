@@ -111,6 +111,7 @@ export const ARCANE_COPY_EN = {
   spellHoldHint: 'Hold to run',
   spellUnlockHint: 'Hold to unlock',
   spellLock: { locked: 'Locked', unlocked: 'Unlocked', locking: 'Locking…', unlocking: 'Unlocking…', open: 'Open', opening: 'Opening…', jammed: 'Stuck' },
+  spellAgo: { now: 'just now', min: '{n} min ago', hour: '{n} h ago', day1: '1 day ago', day: '{n} days ago', never: 'never' },
   runeTitle: '{Rune} rune · {action}',
   runeTo: '{Rune} rune · to {t}',
   runeNow: 'now {v}',

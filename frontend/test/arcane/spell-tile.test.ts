@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { expectClean, fakeHass, mount, st, text } from './fake-hass';
-import { CuestSpellTile } from '../../src/arcane/spell-tile';
+import { CuestSpellTile, agoParts } from '../../src/arcane/spell-tile';
 import '../../src/arcane/spell-tile';
 import { setArcaneLanguage } from '../../src/arcane/copy';
 
@@ -728,5 +728,76 @@ describe('hold_to_run', () => {
     const mk = (c: unknown) => () => (document.createElement(TAG) as unknown as CuestSpellTile).setConfig(c);
     expect(mk({ ...cfg, hold_to_run: 'yes' })).toThrow(/hold_to_run/);
     expect(mk({ ...cfg, hold_to_run: false })).not.toThrow();
+  });
+});
+
+describe('time tiles', () => {
+  const NOW = Date.parse('2026-12-15T18:00:00Z');
+  const stamp = (msAgo: number) =>
+    st('2026-12-15 18:55:00', { has_date: true, has_time: true, timestamp: (NOW - msAgo) / 1000, friendly_name: 'Bell' });
+
+  beforeEach(() => vi.setSystemTime(NOW));
+
+  it('input_datetime reads 5 min ago and moves on after a minute; never lit; tap opens more-info', async () => {
+    const h = one('input_datetime.bell', stamp(5 * 60_000));
+    const el = await mount(TAG, { entity: 'input_datetime.bell', variant: 'wide' }, h);
+    expect(text(el)).toContain('5 min ago');
+    expect(tile(el).classList.contains('lit')).toBe(false);
+    vi.advanceTimersByTime(60_000);
+    await done(el);
+    expect(text(el)).toContain('6 min ago');
+    const seen: string[] = [];
+    document.body.addEventListener('hass-more-info', (e) => seen.push((e as CustomEvent).detail.entityId));
+    tile(el).click();
+    expect(seen).toEqual(['input_datetime.bell']);
+    expectClean(el);
+  });
+
+  it('a timestamp sensor reads 2 h ago', async () => {
+    const iso = new Date(NOW - 2 * 3600_000 - 60_000).toISOString();
+    const el = await mount(TAG, { entity: 'sensor.last', variant: 'wide' }, one('sensor.last', st(iso, { device_class: 'timestamp' })));
+    expect(text(el)).toContain('2 h ago');
+  });
+
+  it('unknown reads never; a date-only helper and a junk sensor read a dash', async () => {
+    const a = await mount(TAG, { entity: 'input_datetime.bell', variant: 'wide' }, one('input_datetime.bell', st('unknown', { has_date: true, has_time: true })));
+    expect(text(a)).toContain('never');
+    const b = await mount(TAG, { entity: 'input_datetime.day', variant: 'wide' }, one('input_datetime.day', st('2026-12-15', { has_date: true, has_time: false, timestamp: NOW / 1000 })));
+    expect(text(b)).not.toMatch(/ago|never/);
+    const c = await mount(TAG, { entity: 'sensor.last', variant: 'wide' }, one('sensor.last', st('soon', { device_class: 'timestamp' })));
+    expect(text(c)).toContain('—');
+    expectClean(c);
+  });
+
+  it('a stamp in the future reads just now', async () => {
+    const el = await mount(TAG, { entity: 'input_datetime.bell', variant: 'wide' }, one('input_datetime.bell', stamp(-3 * 60_000)));
+    expect(text(el)).toContain('just now');
+  });
+
+  it('German', async () => {
+    const el = await mount(TAG, { entity: 'input_datetime.bell', variant: 'wide' }, fakeHass({ states: { 'input_datetime.bell': stamp(3 * 3600_000) }, language: 'de' }));
+    expect(text(el)).toContain('vor 3 Std.');
+    setArcaneLanguage('en');
+  });
+
+  it('agoParts boundaries', () => {
+    const s = 1000;
+    const m = 60 * s;
+    const hr = 60 * m;
+    expect(agoParts(-5 * m)).toEqual({ key: 'now' });
+    expect(agoParts(59 * s)).toEqual({ key: 'now' });
+    expect(agoParts(60 * s)).toEqual({ key: 'min', n: 1 });
+    expect(agoParts(59 * m + 59 * s)).toEqual({ key: 'min', n: 59 });
+    expect(agoParts(60 * m)).toEqual({ key: 'hour', n: 1 });
+    expect(agoParts(23 * hr + 59 * m)).toEqual({ key: 'hour', n: 23 });
+    expect(agoParts(24 * hr)).toEqual({ key: 'day1' });
+    expect(agoParts(48 * hr)).toEqual({ key: 'day', n: 2 });
+  });
+
+  it('the minute timer stops when the tile is removed', async () => {
+    const el = await mount(TAG, { entity: 'input_datetime.bell', variant: 'wide' }, one('input_datetime.bell', stamp(60_000)));
+    expect(vi.getTimerCount()).toBe(1);
+    el.remove();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

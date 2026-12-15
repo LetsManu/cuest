@@ -15,6 +15,36 @@ const HOLD_MS = 500;
 /** How long a hold must last before a guarded action (unlock, hold_to_run) runs. */
 const RUN_HOLD_MS = 1000;
 const HINT_MS = 3000;
+const MINUTE = 60_000;
+
+export interface Ago {
+  key: 'now' | 'min' | 'hour' | 'day' | 'day1';
+  n?: number;
+}
+
+/** How long ago, in whole units: under a minute (or in the future) is now, then minutes, hours, days. */
+export function agoParts(ms: number): Ago {
+  const min = Math.floor(ms / MINUTE);
+  if (min < 1) return { key: 'now' };
+  if (min < 60) return { key: 'min', n: min };
+  const hours = Math.floor(min / 60);
+  if (hours < 24) return { key: 'hour', n: hours };
+  const days = Math.floor(hours / 24);
+  return days === 1 ? { key: 'day1' } : { key: 'day', n: days };
+}
+
+/** Epoch ms of a time entity (an input_datetime with date and time, or a timestamp sensor); null when it is none; NaN when unreadable. */
+function timeOf(id: string | undefined, s: HassState | undefined): number | null {
+  if (!id || !s) return null;
+  const d = domainOf(id);
+  if (d === 'input_datetime') {
+    if (s.attributes.has_date !== true || s.attributes.has_time !== true) return null;
+    const t = num(s.attributes.timestamp);
+    return t === null ? NaN : t * 1000;
+  }
+  if (d === 'sensor' && s.attributes.device_class === 'timestamp') return Date.parse(s.state);
+  return null;
+}
 
 type Variant = 'icon' | 'wide' | 'scene';
 type Action = 'toggle' | 'call-service' | 'more-info' | 'navigate' | 'none';
@@ -143,6 +173,7 @@ export class CuestSpellTile extends ArcaneCard<TileConfig> {
   private _arming = false;
   private _hint = false;
   private _hintTimer?: ReturnType<typeof setTimeout>;
+  private _tick?: ReturnType<typeof setInterval>;
 
   static getStubConfig(h?: HomeAssistant): object {
     const domains = [...TOGGLE_DOMAINS, 'scene', 'script', 'button'];
@@ -223,13 +254,14 @@ export class CuestSpellTile extends ArcaneCard<TileConfig> {
     const s = c.entity ? h.states[c.entity] : undefined;
     const motion = [matches(h, c.spin, c.entity), matches(h, c.glow, c.entity)];
     if (!s) return JSON.stringify([null, ...motion]);
-    return JSON.stringify([s.state, s.attributes.brightness, s.attributes.friendly_name, this.groupOn(h, s), ...motion]);
+    return JSON.stringify([s.state, s.attributes.brightness, s.attributes.timestamp, s.attributes.friendly_name, this.groupOn(h, s), ...motion]);
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
     this.stopHold();
     this.clearHint();
+    this.stopTick();
   }
 
   private stopHold(): void {
@@ -239,6 +271,20 @@ export class CuestSpellTile extends ArcaneCard<TileConfig> {
       this._arming = false;
       this.requestUpdate();
     }
+  }
+
+  protected updated(changed: Map<PropertyKey, unknown>): void {
+    super.updated(changed);
+    // A time tile re-reads "how long ago" every minute while it is on screen.
+    const id = this.config?.entity;
+    const isTime = timeOf(id, id ? this._hass?.states[id] : undefined) !== null;
+    if (isTime && this.isConnected && this._tick === undefined) this._tick = setInterval(() => this.requestUpdate(), MINUTE);
+    else if (!isTime) this.stopTick();
+  }
+
+  private stopTick(): void {
+    if (this._tick !== undefined) clearInterval(this._tick);
+    this._tick = undefined;
   }
 
   private clearHint(): void {
@@ -406,6 +452,13 @@ export class CuestSpellTile extends ArcaneCard<TileConfig> {
     if (!cfg.entity) return null;
     const d = domainOf(cfg.entity);
     if (d === 'scene' || d === 'button') return { pre: d === 'button' ? C.spellPress : C.spellRun, post: '' };
+    const t = timeOf(cfg.entity, s);
+    if (t !== null) {
+      if (s.state === 'unknown') return { pre: C.spellAgo.never, post: '' };
+      if (Number.isNaN(t)) return { pre: '—', post: '' };
+      const a = agoParts(Date.now() - t);
+      return a.n === undefined ? { pre: C.spellAgo[a.key], post: '' } : withN(C.spellAgo[a.key], a.n);
+    }
     if (s.state === 'unavailable' || s.state === 'unknown') return { pre: '—', post: '' };
     if (d === 'lock' && LOCK_WORDS.includes(s.state as LockWord)) return { pre: C.spellLock[s.state as LockWord], post: '' };
     if (d === 'light') {

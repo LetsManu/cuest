@@ -106,6 +106,7 @@ export const ARCANE_COPY_DE: ArcaneCopy = {
   spellHoldHint: 'Halten zum Auslösen',
   spellUnlockHint: 'Halten zum Aufsperren',
   spellLock: { locked: 'Abgesperrt', unlocked: 'Aufgesperrt', locking: 'Sperrt ab…', unlocking: 'Sperrt auf…', open: 'Offen', opening: 'Öffnet…', jammed: 'Klemmt' },
+  spellAgo: { now: 'gerade eben', min: 'vor {n} Min.', hour: 'vor {n} Std.', day1: 'vor 1 Tag', day: 'vor {n} Tagen', never: 'noch nie' },
   runeTitle: '{Rune}rune · {action}',
   runeTo: '{Rune}rune · auf {t}',
   runeNow: 'jetzt {v}',

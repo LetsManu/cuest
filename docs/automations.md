@@ -1110,6 +1110,22 @@ is not empty and none of them is home. If they are all away already when the
 automation starts, the next time someone leaves and everyone is away again
 starts the wait.
 
+**A lock that reports after you left.** If the lock turns `unlocked` or
+`open` while everyone is already away and stays that way for 2 minutes, the
+away message comes then too. A hub that is slow to report the lock (or a lock
+unlocked while everyone is out) is caught this way. The 2 minutes give someone coming home
+time to be seen as home first.
+
+**Lock by itself (optional).** Set **Lock by itself after** (for example 5
+minutes) and the away message still comes with its Lock button. If you do not
+tap it, the blueprint waits that long and then locks the door by itself, but
+only if everyone is still away, the door contact says the door is shut and the
+lock still says `unlocked` or `open` (not unavailable or unknown). It then waits
+up to a minute like a tap and you get "Nobody is home, so the front door locked
+itself.", the stuck message, or "The lock did not confirm. Please check the
+door." It never locks by itself after the night message or the open door
+message. 0 (the default) turns it off.
+
 **The door contact.** Pick a **Door contact** (a binary sensor that is on while
 the door is open) and the night and away messages say "The front door is still
 open." without a button, because locking an open door does not help.
@@ -1129,8 +1145,9 @@ The tap works at any time of day, also hours after the message.
 - A lock that is already locked is locked again and confirmed from its state.
 
 One instance per lock: the Lock button's action id comes from the lock, so put
-all phones in that one instance. The stuck alert ignores the door contact. The
-blueprint never locks the door by itself, only when you tap Lock.
+all phones in that one instance. The stuck alert ignores the door contact.
+Without **Lock by itself after**, the blueprint never locks the door by itself,
+only when you tap Lock.
 
 **Never depends on Cuest.** It has no Cuest input and never adds a quest.
 
@@ -1140,9 +1157,10 @@ blueprint never locks the door by itself, only when you tap Lock.
 | Door contact (optional) | Binary sensor that is on while the door is open. | empty |
 | People (optional) | Persons for the "everyone is away" message. | none |
 | Away for | How long everyone must be away. | 10 minutes |
+| Lock by itself after (optional) | Wait after the away message, then lock if still everyone away and the door shut. | 0 (off) |
 | Night check | Time of the daily check. | 23:00 |
 | Phones (optional) | Phones that get the messages. | none |
-| Wording | Title, the night, away, open and stuck messages, the Lock button, and the locked, unreachable and not-confirmed messages. | English texts |
+| Wording | Title, the night, away, open and stuck messages, the Lock button, and the locked, locked-by-itself, unreachable and not-confirmed messages. | English texts |
 
 Example inputs in German (Wording section):
 
@@ -1150,6 +1168,7 @@ Example inputs in German (Wording section):
 lock: lock.nuki_haustuer
 door_contact: binary_sensor.haustuer_kontakt
 persons: [person.ada, person.ben]
+auto_lock_after: {hours: 0, minutes: 5, seconds: 0}
 title: Haustür
 night_message: Die Haustür ist noch nicht abgesperrt.
 away_message: Alle sind weg und die Haustür ist nicht abgesperrt.
@@ -1159,6 +1178,7 @@ unreachable_message: Das Schloss der Haustür ist gerade nicht erreichbar.
 unconfirmed_message: Das Schloss hat nicht bestätigt. Bitte die Tür prüfen.
 lock_button: Absperren
 locked_message: Haustür abgesperrt.
+auto_locked_message: Niemand ist daheim, die Haustür hat sich selbst abgesperrt.
 ```
 
 ## Device care: daily digest

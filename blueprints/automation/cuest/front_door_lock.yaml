@@ -5,8 +5,9 @@ blueprint:
     everyone has been away for a while, it tells your phones if the door is
     not locked, with a "Lock" button. It also tells you when the lock is
     stuck. If the door contact says the door is open, the message says so
-    and has no button. It locks the door only when you tap the button, never
-    by itself, and never adds a quest.
+    and has no button. It locks the door when you tap the button. If you
+    want, it also locks by itself a while after the away message, when
+    everyone is still away and the door is shut. It never adds a quest.
   domain: automation
   source_url: https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/front_door_lock.yaml
   homeassistant:
@@ -46,6 +47,18 @@ blueprint:
       default:
         hours: 0
         minutes: 10
+        seconds: 0
+      selector:
+        duration:
+    auto_lock_after:
+      name: Lock by itself after (optional)
+      description: >
+        After the away message, wait this long and then lock the door by
+        itself if everyone is still away, the door is shut and the lock is
+        still not locked. 0 = never lock by itself, only send the message.
+      default:
+        hours: 0
+        minutes: 0
         seconds: 0
       selector:
         duration:
@@ -110,6 +123,12 @@ blueprint:
           default: Front door locked.
           selector:
             text:
+        auto_locked_message:
+          name: Locked by itself message
+          description: Text after the door locked by itself while everyone was away.
+          default: Nobody is home, so the front door locked itself.
+          selector:
+            text:
         unreachable_message:
           name: Lock unreachable message
           description: Text when the Lock button is tapped and the lock does not answer.
@@ -122,8 +141,9 @@ blueprint:
           default: The lock did not confirm. Please check the door.
           selector:
             text:
-mode: queued
-max: 5
+# Parallel: a run that waits to lock by itself must not hold back a tap.
+mode: parallel
+max: 10
 max_exceeded: silent
 # One Lock action per lock (`this` is not known yet when triggers attach).
 trigger_variables:
@@ -140,6 +160,17 @@ triggers:
     value_template: >-
       {{ persons | count > 0 and persons | select('is_state', 'home') | list | count == 0 }}
     for: !input away_delay
+  # The lock turns "unlocked" while everyone is already away, for example a
+  # hub that is slow to report. Two minutes give someone coming home time to be
+  # seen as home first.
+  - trigger: state
+    id: away
+    entity_id: !input lock
+    to:
+      - unlocked
+      - open
+    for:
+      minutes: 2
   - trigger: state
     id: jammed
     entity_id: !input lock
@@ -174,12 +205,24 @@ variables:
   locked_message: !input locked_message
   unreachable_message: !input unreachable_message
   unconfirmed_message: !input unconfirmed_message
+  auto_locked_message: !input auto_locked_message
+  auto_lock_after: !input auto_lock_after
+  auto_lock_seconds: >-
+    {% set d = auto_lock_after %}
+    {% if d is mapping %}
+      {{ (d.get('days', 0) | float(0)) * 86400 + (d.get('hours', 0) | float(0)) * 3600
+         + (d.get('minutes', 0) | float(0)) * 60 + (d.get('seconds', 0) | float(0)) }}
+    {% else %}
+      {% set t = as_timedelta(d | string) %}{{ t.total_seconds() if t else 0 }}
+    {% endif %}
+  all_away: >-
+    {{ persons | count > 0 and persons | select('is_state', 'home') | list | count == 0 }}
   door_open: >-
     {{ (door_contact | string | trim) != '' and is_state(door_contact, 'on') }}
   # Night and away only speak when the lock really is not locked.
   not_locked: "{{ states(lock) in ['unlocked', 'open', 'opening', 'unlocking'] }}"
   speak: >-
-    {{ trigger.id in ['tap', 'jammed'] or not_locked }}
+    {{ trigger.id in ['tap', 'jammed'] or (not_locked and (trigger.id != 'away' or all_away)) }}
   # The Lock button only goes with a night or away message, and only while
   # the door is shut.
   with_button: "{{ trigger.id in ['night', 'away'] and not door_open }}"
@@ -231,6 +274,41 @@ actions:
                     - action: "{{ action_id }}"
                       title: "{{ lock_button }}"
           else:
+            - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+              continue_on_error: true
+              data:
+                title: "{{ title }}"
+                message: "{{ text | trim }}"
+                data:
+                  tag: cuest-front-door
+  # Lock by itself: only after an away message with the Lock button, and only
+  # if, after the wait, everyone is still away, the door is shut and the lock
+  # is reachable and still not locked (a tap in between already locked it).
+  - if:
+      - condition: template
+        value_template: "{{ trigger.id == 'away' and with_button and auto_lock_seconds | float(0) > 0 }}"
+    then:
+      - delay:
+          seconds: "{{ auto_lock_seconds | float(0) }}"
+      - condition: template
+        value_template: >-
+          {{ persons | count > 0 and persons | select('is_state', 'home') | list | count == 0
+             and not ((door_contact | string | trim) != '' and is_state(door_contact, 'on'))
+             and states(lock) in ['unlocked', 'open'] }}
+      - action: lock.lock
+        data:
+          entity_id: "{{ lock }}"
+      - wait_template: "{{ states(lock) in ['locked', 'jammed'] }}"
+        timeout: 60
+        continue_on_timeout: true
+      - variables:
+          text: >-
+            {% if states(lock) == 'locked' %}{{ auto_locked_message }}
+            {% elif states(lock) == 'jammed' %}{{ jammed_message }}
+            {% else %}{{ unconfirmed_message }}{% endif %}
+      - repeat:
+          for_each: "{{ phones }}"
+          sequence:
             - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
               continue_on_error: true
               data:

@@ -1072,3 +1072,109 @@ async def test_lock_unlocked_on_coming_home_says_nothing(blueprints, freezer) ->
     hass.states.async_set(ADA, "home")
     await at(hass, freezer, "2026-12-12 11:30:00")
     assert phone == [] and locked == []
+
+
+# --- front door lock: locks when the door falls shut -------------------------
+
+CLOSE = {"lock_on_close": True}
+
+
+async def _close_front(hass, freezer, **kwargs):
+    return await _front(hass, freezer, start="2026-12-12 10:00:00", contact=CONTACT,
+                        **{**CLOSE, **kwargs})
+
+
+async def _door(hass, state: str) -> None:
+    hass.states.async_set(CONTACT, state)
+    await settle(hass)
+
+
+async def test_lock_on_close_locks_when_the_door_shuts(blueprints, freezer, caplog) -> None:
+    hass = blueprints
+    phone, locked = await _close_front(hass, freezer)
+    await _door(hass, "on")
+    await at(hass, freezer, "2026-12-12 10:00:20")
+    await _door(hass, "off")
+    await at(hass, freezer, "2026-12-12 10:00:24")
+    assert locked == []
+    await at(hass, freezer, "2026-12-12 10:00:26")
+    assert [c.data["entity_id"] for c in locked] == [NUKI]
+    await at(hass, freezer, "2026-12-12 10:02:00")
+    assert phone == []
+    assert automation_warnings(caplog) == []
+
+
+async def test_lock_on_close_is_off_by_default(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, locked = await _front(hass, freezer, start="2026-12-12 10:00:00", contact=CONTACT)
+    await _door(hass, "on")
+    await _door(hass, "off")
+    await at(hass, freezer, "2026-12-12 10:05:00")
+    assert locked == [] and phone == []
+
+
+async def test_lock_on_close_door_opened_again_in_time(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, locked = await _close_front(hass, freezer)
+    await _door(hass, "on")
+    await _door(hass, "off")
+    await at(hass, freezer, "2026-12-12 10:00:03")
+    await _door(hass, "on")
+    await at(hass, freezer, "2026-12-12 10:01:00")
+    assert locked == []
+
+
+@pytest.mark.parametrize("state", ["locked", "locking", "unavailable", "unknown", "jammed"])
+async def test_lock_on_close_only_from_unlocked(blueprints, freezer, state) -> None:
+    hass = blueprints
+    phone, locked = await _close_front(hass, freezer, lock_state=state)
+    await _door(hass, "on")
+    await _door(hass, "off")
+    await at(hass, freezer, "2026-12-12 10:02:00")
+    assert locked == []
+
+
+async def test_lock_on_close_waits_for_the_latch(blueprints, freezer) -> None:
+    """The lock still holds the latch ("open") when the door falls shut."""
+    hass = blueprints
+    phone, locked = await _close_front(hass, freezer, lock_state="open")
+    await _door(hass, "on")
+    await _door(hass, "off")
+    await at(hass, freezer, "2026-12-12 10:00:10")
+    assert locked == []
+    hass.states.async_set(NUKI, "unlocked")
+    await settle(hass)
+    assert len(locked) == 1
+
+
+async def test_lock_on_close_from_unavailable_contact_does_nothing(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, locked = await _close_front(hass, freezer)
+    await _door(hass, "unavailable")
+    await _door(hass, "off")
+    await at(hass, freezer, "2026-12-12 10:01:00")
+    assert locked == []
+
+
+async def test_lock_on_close_unconfirmed_says_so(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, locked = await _close_front(hass, freezer, effect=None)
+    await _door(hass, "on")
+    await _door(hass, "off")
+    await at(hass, freezer, "2026-12-12 10:00:06")
+    assert len(locked) == 1
+    assert phone == []
+    await at(hass, freezer, "2026-12-12 10:01:07")
+    assert _texts(phone) == [UNCONFIRMED_TEXT]
+
+
+async def test_lock_on_close_delay_is_configurable(blueprints, freezer) -> None:
+    hass = blueprints
+    phone, locked = await _close_front(
+        hass, freezer, lock_on_close_delay={"hours": 0, "minutes": 0, "seconds": 30})
+    await _door(hass, "on")
+    await _door(hass, "off")
+    await at(hass, freezer, "2026-12-12 10:00:29")
+    assert locked == []
+    await at(hass, freezer, "2026-12-12 10:00:31")
+    assert len(locked) == 1

@@ -7,7 +7,8 @@ blueprint:
     stuck. If the door contact says the door is open, the message says so
     and has no button. It locks the door when you tap the button. If you
     want, it also locks by itself a while after the away message, when
-    everyone is still away and the door is shut. It never adds a quest.
+    everyone is still away and the door is shut, or every time the door
+    contact says the door fell shut. It never adds a quest.
   domain: automation
   source_url: https://github.com/LetsManu/cuest/blob/main/blueprints/automation/cuest/front_door_lock.yaml
   homeassistant:
@@ -30,6 +31,25 @@ blueprint:
         entity:
           filter:
             domain: binary_sensor
+    lock_on_close:
+      name: Lock when the door shuts
+      description: >
+        Lock the door every time the door contact says it fell shut and the
+        lock is unlocked. Needs a door contact. Off = never.
+      default: false
+      selector:
+        boolean:
+    lock_on_close_delay:
+      name: Wait after the door shuts
+      description: >
+        How long the door must stay shut before it locks. Opening it again
+        within this time starts over.
+      default:
+        hours: 0
+        minutes: 0
+        seconds: 5
+      selector:
+        duration:
     persons:
       name: People (optional)
       description: >
@@ -149,6 +169,7 @@ max_exceeded: silent
 trigger_variables:
   lock: !input lock
   persons: !input persons
+  door_contact: !input door_contact
   action_id: "CUEST_LOCK_{{ lock | replace('.', '_') }}"
 triggers:
   - trigger: time
@@ -171,6 +192,13 @@ triggers:
       - open
     for:
       minutes: 2
+  # Any change of the door contact; the run keeps only "open" to "shut". An
+  # event trigger, because a state trigger needs a contact and it is optional.
+  - trigger: event
+    id: closed
+    event_type: state_changed
+    event_data:
+      entity_id: "{{ door_contact }}"
   - trigger: state
     id: jammed
     entity_id: !input lock
@@ -183,6 +211,16 @@ triggers:
       action: "{{ action_id }}"
 variables:
   door_contact: !input door_contact
+  lock_on_close: !input lock_on_close
+  lock_on_close_delay: !input lock_on_close_delay
+  close_seconds: >-
+    {% set d = lock_on_close_delay %}
+    {% if d is mapping %}
+      {{ (d.get('days', 0) | float(0)) * 86400 + (d.get('hours', 0) | float(0)) * 3600
+         + (d.get('minutes', 0) | float(0)) * 60 + (d.get('seconds', 0) | float(0)) }}
+    {% else %}
+      {% set t = as_timedelta(d | string) %}{{ t.total_seconds() if t else 0 }}
+    {% endif %}
   notify_devices: !input notify_devices
   # Phones whose Companion app is set up and loaded. An old or removed phone
   # has no notify service, and calling it would stop the run.
@@ -236,6 +274,52 @@ variables:
     {% elif trigger.id == 'away' %}{{ away_message }}
     {% else %}{{ night_message }}{% endif %}
 actions:
+  # Door fell shut: wait until the lock lets go of the latch, then lock if it
+  # is unlocked. Silent when it works; the stuck alert covers "jammed".
+  - if:
+      - condition: template
+        value_template: "{{ trigger.id == 'closed' }}"
+    then:
+      - condition: template
+        value_template: >-
+          {{ lock_on_close and (door_contact | string | trim) != ''
+             and trigger.event.data.old_state is not none and trigger.event.data.new_state is not none
+             and trigger.event.data.old_state.state == 'on' and trigger.event.data.new_state.state == 'off' }}
+      # The door must stay shut for the wait; opened again = this run ends
+      # (the next shut starts its own run).
+      - wait_template: "{{ not is_state(door_contact, 'off') }}"
+        timeout:
+          seconds: "{{ close_seconds | float(0) }}"
+        continue_on_timeout: true
+      - condition: template
+        value_template: "{{ not wait.completed }}"
+      - wait_template: "{{ states(lock) not in ['open', 'opening', 'unlocking'] }}"
+        timeout: 60
+        continue_on_timeout: false
+      - condition: template
+        value_template: "{{ states(lock) == 'unlocked' and not is_state(door_contact, 'on') }}"
+      - action: lock.lock
+        data:
+          entity_id: "{{ lock }}"
+      - wait_template: "{{ states(lock) in ['locked', 'jammed'] }}"
+        timeout: 60
+        continue_on_timeout: true
+      - condition: template
+        value_template: "{{ states(lock) not in ['locked', 'jammed'] }}"
+      - repeat:
+          for_each: "{{ phones }}"
+          sequence:
+            - action: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+              continue_on_error: true
+              data:
+                title: "{{ title }}"
+                message: "{{ unconfirmed_message }}"
+                data:
+                  tag: cuest-front-door
+      - stop: Door shut
+  # A failed condition above only ends that branch: a door change never speaks.
+  - condition: template
+    value_template: "{{ trigger.id != 'closed' }}"
   - condition: template
     value_template: "{{ speak }}"
   # A tap locks the door, unless it is open or the lock cannot be reached. If

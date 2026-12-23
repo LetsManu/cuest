@@ -1126,6 +1126,18 @@ itself.", the stuck message, or "The lock did not confirm. Please check the
 door." It never locks by itself after the night message or the open door
 message. 0 (the default) turns it off.
 
+**Lock when the door shuts (optional).** Turn on **Lock when the door shuts**
+and pick a **Door contact**. Every time the contact goes from open to shut and
+stays shut for **Wait after the door shuts** (5 seconds), the blueprint locks
+the door, whoever is home. If the lock still holds the latch (`open`,
+`opening` or `unlocking`), it waits up to a minute for it to let go first. It
+locks only a lock that says `unlocked`, so a locked, unavailable or stuck lock
+is left alone, and a contact coming back from unavailable or unknown does not
+count as the door shutting. Opening the door again during the wait starts
+over. It is silent when the lock confirms; if the lock does not report
+`locked` within a minute you get "The lock did not confirm. Please check the
+door."
+
 **The door contact.** Pick a **Door contact** (a binary sensor that is on while
 the door is open) and the night and away messages say "The front door is still
 open." without a button, because locking an open door does not help.
@@ -1158,6 +1170,8 @@ only when you tap Lock.
 | People (optional) | Persons for the "everyone is away" message. | none |
 | Away for | How long everyone must be away. | 10 minutes |
 | Lock by itself after (optional) | Wait after the away message, then lock if still everyone away and the door shut. | 0 (off) |
+| Lock when the door shuts | Lock every time the door contact says the door fell shut. | off |
+| Wait after the door shuts | How long the door must stay shut first. | 5 seconds |
 | Night check | Time of the daily check. | 23:00 |
 | Phones (optional) | Phones that get the messages. | none |
 | Wording | Title, the night, away, open and stuck messages, the Lock button, and the locked, locked-by-itself, unreachable and not-confirmed messages. | English texts |
@@ -1169,6 +1183,7 @@ lock: lock.nuki_haustuer
 door_contact: binary_sensor.haustuer_kontakt
 persons: [person.ada, person.ben]
 auto_lock_after: {hours: 0, minutes: 5, seconds: 0}
+lock_on_close: true
 title: Haustür
 night_message: Die Haustür ist noch nicht abgesperrt.
 away_message: Alle sind weg und die Haustür ist nicht abgesperrt.

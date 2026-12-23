@@ -386,6 +386,8 @@ EXAMPLES: dict[str, dict[str, dict]] = {
             "persons": ["person.ada", "person.ben"],
             "away_delay": {"hours": 0, "minutes": 10, "seconds": 0},
             "auto_lock_after": {"hours": 0, "minutes": 5, "seconds": 0},
+            "lock_on_close": True,
+            "lock_on_close_delay": {"hours": 0, "minutes": 0, "seconds": 5},
             "night_time": "23:00:00",
             "notify_devices": ["0123456789abcdef0123456789abcdef"],
             "title": "Haustür",
